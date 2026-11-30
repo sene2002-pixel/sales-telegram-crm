@@ -159,6 +159,43 @@ for (const width of [320, 390]) {
     await expect(page.locator('.pico-bottom-nav')).toBeVisible();
   });
 }
+test('Home task sheet waits for a tap and keeps Create below the fields with the iOS keyboard', async ({
+  page,
+}, info) => {
+  test.skip(!info.project.use.hasTouch, 'This scenario uses the touch keyboard');
+  await setup(page, 390, 'ios');
+  await navigate(page, 'Главная');
+  await page.getByRole('button', { name: 'Добавить задачу', exact: true }).tap();
+
+  const sheet = page.getByRole('dialog', { name: 'Новая задача', exact: true });
+  const description = sheet.getByRole('textbox', { name: 'Что нужно сделать?' });
+  const create = sheet.getByRole('button', { name: 'Создать задачу', exact: true });
+  const viewport = page.locator('html');
+  await expect(sheet.getByRole('button', { name: 'Закрыть', exact: true })).toBeFocused();
+  await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'false');
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('home-task-before-typing.png') });
+
+  await description.tap();
+  await expect(description).toBeFocused();
+  await resize(page, 430);
+  await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'true');
+  await description.fill('Согласовать встречу');
+  await visibleField(description, 430);
+  const assignee = sheet.locator('.pico-picker-row').filter({ hasText: 'Ответственный' });
+  const row = (await assignee.boundingBox())!;
+  expect((await create.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
+  await page.screenshot({ path: info.outputPath('home-task-typing.png') });
+
+  await create.scrollIntoViewIfNeeded();
+  await visibleField(create, 430);
+  await create.tap({ trial: true });
+  await resize(page, 844);
+  await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'false');
+  await expect(description).toHaveValue('Согласовать встречу');
+  await expect(create).toBeEnabled();
+});
+
 test('desktop resize and text focus do not hide primary navigation state', async ({
   page,
 }, info) => {

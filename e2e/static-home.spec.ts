@@ -70,7 +70,7 @@ for (const size of [
     ]) {
       await panel.getByRole('button', { name: new RegExp('^' + label) }).click();
       const sheet = page.getByRole('dialog', { name: 'Новая задача', exact: true });
-      await expect(sheet.getByRole('textbox', { name: 'Что нужно сделать?' })).toBeFocused();
+      await expect(sheet.getByRole('button', { name: 'Закрыть', exact: true })).toBeFocused();
       const typeButton = sheet.getByRole('button', { name: type, exact: true });
       await expect(typeButton).toHaveAttribute('aria-expanded', 'false');
       await expect(sheet.getByLabel('Срок')).toHaveValue(await browserToday(page));

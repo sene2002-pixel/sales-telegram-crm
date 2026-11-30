@@ -474,9 +474,11 @@ html.pico-home-active,
   border-bottom: 1px solid var(--line);
 }
 .modal.client-sheet.pico-agenda-create-sheet .pico-task-composer > .primary {
+  position: static;
   min-height: 48px;
   margin-top: 8px;
   border-radius: 12px;
+  box-shadow: none;
   font-size: 16px;
   font-weight: 700;
 }

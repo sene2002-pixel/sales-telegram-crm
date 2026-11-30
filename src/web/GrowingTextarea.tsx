@@ -1,18 +1,15 @@
-import { RefObject, TextareaHTMLAttributes, useLayoutEffect, useRef } from 'react';
+import { TextareaHTMLAttributes, useLayoutEffect, useRef } from 'react';
 
 /** Wrap long values without hiding an internal vertical scrollbar. */
 export function GrowingTextarea({
   singleLine = false,
   className = '',
   onChange,
-  textareaRef,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
   singleLine?: boolean;
-  textareaRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const internalRef = useRef<HTMLTextAreaElement>(null);
-  const ref = textareaRef || internalRef;
+  const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
