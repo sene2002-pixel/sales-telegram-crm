@@ -401,6 +401,24 @@ html.pico-home-active,
 .modal.client-sheet.pico-agenda-create-sheet > .section-head {
   margin-bottom: 10px;
 }
+.pico-agenda-create-sheet > .client-sheet-handle {
+  display: none;
+}
+html[data-pico-keyboard-open='true'] .pico-agenda-create-sheet:has([data-editing-description]) {
+  padding-block: 6px 18px;
+}
+html[data-pico-keyboard-open='true']
+  .pico-agenda-create-sheet:has([data-editing-description])
+  > .client-sheet-handle {
+  display: block;
+}
+html[data-pico-keyboard-open='true']
+  .pico-agenda-create-sheet
+  [data-editing-description]
+  > .pico-task-textarea
+  ~ * {
+  display: none;
+}
 .pico-agenda-create-sheet .section-head .icon {
   margin-right: -10px;
   border: 0;

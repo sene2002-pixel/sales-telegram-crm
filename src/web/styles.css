@@ -1432,7 +1432,7 @@ button {
   outline-offset: 4px;
 }
 html {
-  color-scheme: light;
+  color-scheme: only light;
 }
 .pico-list-search {
   gap: 10px;
@@ -1455,9 +1455,6 @@ html {
   background: #fff;
   border-color: #e6ebf3;
   box-shadow: none;
-}
-.pico-client-list-search input {
-  color-scheme: light;
 }
 .pico-client-list-search input:focus,
 .pico-client-list-search input:focus-visible {

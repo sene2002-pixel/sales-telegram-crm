@@ -159,10 +159,11 @@ for (const width of [320, 390]) {
     await expect(page.locator('.pico-bottom-nav')).toBeVisible();
   });
 }
-test('Home task sheet waits for a tap and keeps Create below the fields with the iOS keyboard', async ({
+test('Home task sheet waits for a tap and returns from compact keyboard editing with its draft', async ({
   page,
 }, info) => {
   test.skip(!info.project.use.hasTouch, 'This scenario uses the touch keyboard');
+  await page.emulateMedia({ colorScheme: 'dark' });
   await setup(page, 390, 'ios');
   await navigate(page, 'Главная');
   await page.getByRole('button', { name: 'Добавить задачу', exact: true }).tap();
@@ -170,30 +171,74 @@ test('Home task sheet waits for a tap and keeps Create below the fields with the
   const sheet = page.getByRole('dialog', { name: 'Новая задача', exact: true });
   const description = sheet.getByRole('textbox', { name: 'Что нужно сделать?' });
   const create = sheet.getByRole('button', { name: 'Создать задачу', exact: true });
+  const fields = sheet.locator('.pico-picker-box');
   const viewport = page.locator('html');
   await expect(sheet.getByRole('button', { name: 'Закрыть', exact: true })).toBeFocused();
   await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'false');
+  await expect(fields).toBeVisible();
   await expect(create).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath('home-task-before-typing.png') });
 
   await description.tap();
   await expect(description).toBeFocused();
+  await expect(fields).toBeVisible(); // Focus alone can come from a hardware keyboard.
+  await expect(create).toBeVisible();
   await resize(page, 430);
   await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'true');
+  await expect(description).toHaveAttribute('enterkeyhint', 'done');
+  await expect(description).toHaveCSS('color-scheme', /only light|light only/);
+  await expect(fields).toBeHidden();
+  await expect(create).toBeHidden();
+  await expect(sheet.getByRole('heading', { name: 'Новая задача' })).toBeInViewport();
   await description.fill('Согласовать встречу');
   await visibleField(description, 430);
-  const assignee = sheet.locator('.pico-picker-row').filter({ hasText: 'Ответственный' });
-  const row = (await assignee.boundingBox())!;
-  expect((await create.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height);
+  const keyboard = (await page.locator('#synthetic-keyboard').boundingBox())!;
+  const dialog = (await sheet.boundingBox())!;
+  const input = (await description.boundingBox())!;
+  expect(dialog.y + dialog.height).toBeCloseTo(keyboard.y, 0);
+  expect(keyboard.y - (input.y + input.height)).toBeLessThanOrEqual(40);
   await page.screenshot({ path: info.outputPath('home-task-typing.png') });
 
-  await create.scrollIntoViewIfNeeded();
-  await visibleField(create, 430);
-  await create.tap({ trial: true });
+  // iOS can dismiss the keyboard without blurring its textarea.
+  await resize(page, 844);
+  await expect(description).toBeFocused();
+  await expect(fields).toBeVisible();
+  await expect(create).toBeVisible();
+  await expect(description).toHaveValue('Согласовать встречу');
+
+  await description.tap();
+  await resize(page, 430);
+  await expect(fields).toBeHidden();
+  await description.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true });
+  await expect(description).toBeFocused();
+  await description.press('Shift+Enter');
+  await expect(description).toBeFocused();
+  await expect(description).toHaveValue(/\n/);
+  await description.fill('Согласовать встречу');
+  await description.press('Enter');
+  await expect(description).not.toBeFocused();
   await resize(page, 844);
   await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'false');
   await expect(description).toHaveValue('Согласовать встречу');
+  await expect(fields).toBeVisible();
+  await expect(create).toBeInViewport({ ratio: 1 });
   await expect(create).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('home-task-after-typing.png') });
+
+  await sheet.locator('.pico-picker-row').filter({ hasText: 'Клиент' }).getByRole('button').tap();
+  const clientSearch = sheet.getByRole('textbox', { name: 'Поиск клиента' });
+  await clientSearch.tap();
+  await resize(page, 430);
+  await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'true');
+  await expect(clientSearch).toBeFocused();
+  await expect(fields).toBeVisible();
+  await resize(page, 844);
+
+  await description.tap();
+  await resize(page, 430);
+  await expect(fields).toBeHidden();
+  await sheet.getByRole('button', { name: 'Закрыть', exact: true }).tap();
+  await expect(sheet).toHaveCount(0);
 });
 
 test('desktop resize and text focus do not hide primary navigation state', async ({

@@ -830,6 +830,22 @@ function TaskFields({
     <GrowingTextarea
       className="pico-task-textarea"
       aria-label={homeTask ? 'Что нужно сделать?' : 'Задача'}
+      enterKeyHint={homeTask ? 'done' : undefined}
+      onKeyDown={(event) => {
+        if (
+          homeTask &&
+          event.key === 'Enter' &&
+          !event.shiftKey &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.keyCode !== 229 &&
+          document.documentElement.dataset.picoKeyboardOpen === 'true'
+        ) {
+          event.preventDefault();
+          event.currentTarget
+            .closest<HTMLElement>('[role="dialog"]')
+            ?.focus({ preventScroll: true });
+        }
+      }}
       required
       maxLength={200}
       rows={3}
@@ -1019,6 +1035,8 @@ export function TaskComposer({
     [contactError, setContactError] = useState(''),
     [busy, setBusy] = useState(false);
   const isHomeTask = !!homeTask;
+  // Remember the last field until the keyboard retracts so a blur cannot move the close button mid-tap.
+  const [editingDescription, setEditingDescription] = useState(false);
   useEffect(() => {
     let current = true;
     setContacts([]);
@@ -1060,6 +1078,12 @@ export function TaskComposer({
   return (
     <form
       className="pico-compact-form pico-task-composer"
+      data-editing-description={editingDescription || undefined}
+      onFocus={
+        isHomeTask
+          ? (e) => setEditingDescription(e.target.matches('.pico-task-textarea'))
+          : undefined
+      }
       onSubmit={async (e) => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
