@@ -5,7 +5,7 @@ import { AgendaTaskType, HomeAgenda } from './HomeAgenda';
 import { useTaskActions } from './TaskActions';
 import { compactMoney, fullMoney } from './api';
 import { companyDisplayName } from '../shared/company-display-name';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import {
   Actor,
   Company,
@@ -45,7 +45,6 @@ export function RecordCreate({
   onClose: () => void;
   homeTask?: { type: AgendaTaskType; user: Actor };
 }) {
-  const taskTextRef = useRef<HTMLTextAreaElement>(null);
   const [saving, setSaving] = useState(false);
   const [companyId, setCompanyId] = useState(''),
     [contacts, setContacts] = useState<CrmRecord[]>([]),
@@ -74,7 +73,6 @@ export function RecordCreate({
       sheet={!!homeTask}
       showHandle={!homeTask}
       className={homeTask ? 'pico-agenda-create-sheet' : undefined}
-      initialFocusRef={homeTask ? taskTextRef : undefined}
       closeDisabled={saving}
       onClose={() => {
         if (!saving) onClose();
@@ -95,7 +93,6 @@ export function RecordCreate({
             homeTask && {
               initialType: homeTask.type,
               assigneeName: homeTask.user.name,
-              textRef: taskTextRef,
             }
           }
           onSave={async (data, cid, pid) => {

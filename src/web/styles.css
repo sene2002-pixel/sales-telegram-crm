@@ -4426,6 +4426,9 @@ select.pico-filter-sort {
   .app-shell[data-role='admin'] {
     --pico-settings-offset: 40px;
   }
+  .telegram-native-header[data-section='companies'] > .workspace {
+    --pico-settings-offset: 0px;
+  }
   .workspace > header > .pico-more-button {
     position: absolute;
     top: 0;
@@ -4440,6 +4443,9 @@ select.pico-filter-sort {
   }
   .telegram-native-header .pico-client-list-heading {
     gap: 8px;
+  }
+  .telegram-native-header .pico-client-filter-trigger {
+    margin-inline-end: 8px;
   }
   .telegram-native-header:is(
       [data-section='companies'],

@@ -74,7 +74,11 @@ test('New manager can read the empty client card and start adding a client', asy
   ]);
   expect(filterBox!.x).toBeGreaterThan(titleBox!.x + titleBox!.width);
   expect(filterBox!.y + filterBox!.height / 2).toBeCloseTo(titleBox!.y + titleBox!.height / 2, 0);
-  if (mobile) expect(filterBox!.x + filterBox!.width).toBeLessThanOrEqual(gearBox!.x);
+  if (mobile) {
+    const searchBox = (await search.locator('..').boundingBox())!;
+    expect(gearBox!.x + gearBox!.width).toBeCloseTo(searchBox.x + searchBox.width, 0);
+    expect(gearBox!.x - (filterBox!.x + filterBox!.width)).toBeCloseTo(8, 0);
+  }
   const footer = page.getByRole('navigation', { name: 'Основная навигация' });
   await expect(async () => {
     const [nav, card] = await Promise.all([footer.boundingBox(), guide.boundingBox()]);

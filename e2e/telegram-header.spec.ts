@@ -128,21 +128,24 @@ test('Telegram header: authenticated mobile requests fullscreen and preserves me
         expect(await gear.boundingBox(), tab).toEqual(menu);
       } else if (tab === 'Клиенты') {
         await expect(gear).toBeVisible();
-        const clientMenu = (await gear.boundingBox())!;
-        expect(clientMenu.x + clientMenu.width).toBeLessThan(menu.x + menu.width);
-      } else {
-        await expect(gear).toHaveCount(0);
-      }
-      if (tab === 'Клиенты') {
         const filter = page.getByRole('button', { name: 'Фильтры клиентов', exact: true });
         const box = (await filter.boundingBox())!;
+        const clientMenu = (await gear.boundingBox())!;
+        const search = (await page.locator('.pico-client-list-search').boundingBox())!;
         const title = (await page
           .getByRole('heading', { name: 'Клиенты', exact: true })
           .boundingBox())!;
         expect(box.x).toBeGreaterThan(title.x + title.width);
         expect(box.y + box.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
-        expect(box.x + box.width).toBeLessThanOrEqual(menu.x);
+        expect(clientMenu.x + clientMenu.width).toBeCloseTo(search.x + search.width, 0);
+        expect(clientMenu.x - (box.x + box.width)).toBeCloseTo(8, 0);
         await screenshot(page, 'native-clients-' + viewportWidth);
+        await filter.click();
+        const sheet = page.getByRole('dialog', { name: 'Фильтры', exact: true });
+        await expect(sheet).toBeVisible();
+        await sheet.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      } else {
+        await expect(gear).toHaveCount(0);
       }
     }
   }

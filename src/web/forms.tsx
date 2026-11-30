@@ -4,7 +4,7 @@ import './company-form.css';
 import { GrowingTextarea } from './GrowingTextarea';
 import { companyDisplayName } from '../shared/company-display-name';
 import { createPortal } from 'react-dom';
-import { useState, useEffect, useRef, FormEvent, ReactNode, RefObject } from 'react';
+import { useState, useEffect, useRef, FormEvent, ReactNode } from 'react';
 import {
   CompanyData,
   InitialHoldingMember,
@@ -790,7 +790,6 @@ type TaskData = {
 type HomeTaskDraft = {
   initialType: (typeof taskTypes)[number];
   assigneeName: string;
-  textRef: RefObject<HTMLTextAreaElement | null>;
 };
 const taskFormDate = new Intl.DateTimeFormat('ru-RU', {
   weekday: 'short',
@@ -831,7 +830,6 @@ function TaskFields({
     <GrowingTextarea
       className="pico-task-textarea"
       aria-label={homeTask ? 'Что нужно сделать?' : 'Задача'}
-      textareaRef={homeTask?.textRef}
       required
       maxLength={200}
       rows={3}
