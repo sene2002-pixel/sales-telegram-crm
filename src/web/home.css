@@ -393,6 +393,7 @@ html.pico-home-active,
   transition: none;
 }
 .modal.client-sheet.pico-agenda-create-sheet {
+  position: relative;
   padding: 24px calc(16px + var(--pico-safe-right, 0px)) max(28px, var(--pico-safe-bottom, 0px))
     calc(16px + var(--pico-safe-left, 0px));
   border: 0;
@@ -402,22 +403,44 @@ html.pico-home-active,
   margin-bottom: 10px;
 }
 .pico-agenda-create-sheet > .client-sheet-handle {
-  display: none;
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  translate: -50%;
+  visibility: hidden;
+}
+.pico-task-details {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.pico-task-details > div {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+.pico-task-details > div > :first-child {
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pico-task-details {
+    transition: grid-template-rows 180ms ease-out;
+  }
+  .modal.client-sheet.pico-agenda-create-sheet {
+    transition: padding-bottom 180ms ease-out;
+  }
 }
 html[data-pico-keyboard-open='true'] .pico-agenda-create-sheet:has([data-editing-description]) {
-  padding-block: 6px 18px;
+  padding-bottom: 18px;
 }
 html[data-pico-keyboard-open='true']
   .pico-agenda-create-sheet:has([data-editing-description])
   > .client-sheet-handle {
-  display: block;
+  visibility: visible;
 }
-html[data-pico-keyboard-open='true']
-  .pico-agenda-create-sheet
-  [data-editing-description]
-  > .pico-task-textarea
-  ~ * {
-  display: none;
+html[data-pico-keyboard-open='true'] [data-editing-description] > .pico-task-details {
+  grid-template-rows: 0fr;
+  visibility: hidden;
 }
 .pico-agenda-create-sheet .section-head .icon {
   margin-right: -10px;
@@ -425,7 +448,7 @@ html[data-pico-keyboard-open='true']
   background: transparent;
 }
 .pico-agenda-create-sheet .pico-task-composer {
-  gap: 12px;
+  gap: 0;
   margin: 0;
 }
 .pico-agenda-create-sheet .pico-task-composer .pico-task-textarea {
@@ -491,7 +514,7 @@ html[data-pico-keyboard-open='true']
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
 }
-.modal.client-sheet.pico-agenda-create-sheet .pico-task-composer > .primary {
+.modal.client-sheet.pico-agenda-create-sheet .pico-task-details > div > .primary {
   position: static;
   min-height: 48px;
   margin-top: 8px;
@@ -500,7 +523,7 @@ html[data-pico-keyboard-open='true']
   font-size: 16px;
   font-weight: 700;
 }
-.modal.client-sheet.pico-agenda-create-sheet .pico-task-composer > .primary:disabled {
+.modal.client-sheet.pico-agenda-create-sheet .pico-task-details > div > .primary:disabled {
   border: 1px solid #cdd5e3;
   background: #edf2f8;
   color: #5f6880;
