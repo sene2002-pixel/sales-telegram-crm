@@ -3412,7 +3412,7 @@ select.pico-filter-sort {
   margin: 0;
 }
 @media (min-width: 761px) {
-  .workspace:not(.pico-empty-clients) .pico-client-list-heading {
+  .workspace:not(.pico-empty-list) .pico-client-list-heading {
     margin-bottom: 25px;
   }
 }
@@ -4403,7 +4403,7 @@ select.pico-filter-sort {
   .pico-scoped-content > .pico-filter-chip-row {
     padding: 0;
   }
-  .workspace:not(.pico-empty-clients) > .pico-scoped-content > .section-head + .pico-search {
+  .workspace:not(.pico-empty-list) > .pico-scoped-content > .section-head + .pico-search {
     margin-top: 12px;
   }
   /* Telegram provides its title/close bar outside the WebView. Keep our gear
@@ -4423,7 +4423,8 @@ select.pico-filter-sort {
   .app-shell[data-role='admin'] {
     --pico-settings-offset: 40px;
   }
-  .telegram-native-header[data-section='companies'] > .workspace {
+  .telegram-native-header[data-section='companies'] > .workspace,
+  .telegram-native-header > .workspace.pico-empty-list {
     --pico-settings-offset: 0px;
   }
   .workspace > header > .pico-more-button {
@@ -4449,7 +4450,7 @@ select.pico-filter-sort {
       [data-section='projects'],
       [data-section='tasks']
     )
-    .workspace:not(.pico-empty-clients)
+    .workspace:not(.pico-empty-list)
     > .pico-scoped-content
     > .section-head:first-child {
     margin-top: 4px;
