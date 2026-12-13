@@ -810,6 +810,152 @@ test('dialogue actions, durable context and individual confirmations', async (t)
       },
     );
     await t.test(
+      'business card previews and confirms one company and its contact together',
+      async () => {
+        const a = await actor();
+        const company = { ...named('Визитка Альфа', 'Казань'), inn: '7707083893' };
+        const card = plan([contact(company)]);
+        await submitPhoto(a, card);
+        const row = await current(a);
+        assert.equal(row.status, 'ready');
+        const previews = await db.query(
+          "SELECT payload FROM outbox WHERE chat_id=$1 AND payload->>'text' LIKE '%Новая компания и контакт%'",
+          [a.telegramId],
+        );
+        assert.equal(previews.length, 1);
+        const { text, reply_markup } = previews[0].payload;
+        for (const field of [company.name, company.city, company.inn, ...Object.values(person)])
+          assert.ok(text.includes(field), field);
+        const confirm = reply_markup.inline_keyboard
+          .flat()
+          .find((button: any) => button.callback_data === `da:${row.id}:${row.preview_version}`);
+        assert.equal(confirm?.text, 'Создать компанию и контакт');
+        assert.equal((await s.crm.list(a)).length, 0);
+        await s.dialogue.callback(a, row.id, 'confirm', row.preview_version);
+        await s.dialogue.callback(a, row.id, 'confirm', row.preview_version);
+        assert.equal(await current(a), undefined);
+        const [saved] = await s.crm.list(a);
+        assert.ok(saved);
+        assert.equal(saved.ownerId, a.id);
+        assert.equal(saved.segment, 'unknown');
+        assert.equal(saved.name, company.name);
+        assert.equal(saved.city, company.city);
+        assert.equal(saved.inn, company.inn);
+        const contacts = await s.crm.records(a, 'contact');
+        assert.equal(contacts.length, 1);
+        assert.equal(contacts[0]?.companyId, saved.id);
+        assert.deepEqual(contacts[0]?.data, person);
+
+        await submitPhoto(a, card);
+        const repeat = await current(a);
+        assert.equal(repeat.company.id, saved.id);
+        await s.dialogue.callback(a, repeat.id, 'confirm', repeat.preview_version);
+        assert.equal((await s.crm.list(a)).length, 1);
+        assert.equal(await count(saved.id, 'contact'), 1);
+      },
+    );
+    await t.test(
+      'editing a card preserves the company and invalidates the first preview',
+      async () => {
+        const a = await actor();
+        await submitPhoto(a, plan([contact(named('Фото Правка должности'))]));
+        const first = await current(a);
+        await s.dialogue.callback(a, first.id, 'edit');
+        await submit(
+          a,
+          plan([
+            { ...contact(last), data: { name: null, role: 'Инженер', phone: null, email: null } },
+          ]),
+          'Должность инженер',
+          false,
+        );
+        const updated = await current(a);
+        assert.equal(updated.id, first.id);
+        assert.equal(updated.status, 'ready');
+        await s.dialogue.callback(a, first.id, 'confirm', first.preview_version);
+        assert.equal((await s.crm.list(a)).length, 0);
+        await s.dialogue.callback(a, updated.id, 'confirm', updated.preview_version);
+        const [saved] = await s.crm.list(a);
+        assert.equal(saved?.name, 'Фото Правка должности');
+        const [record] = await s.crm.records(a, 'contact');
+        assert.deepEqual(record?.data, { ...person, role: 'Инженер' });
+      },
+    );
+    await t.test('a company appearing after the card preview requires a new decision', async () => {
+      const a = await actor();
+      const company = named('Бета с визитки', 'Томск');
+      await submitPhoto(a, plan([contact(company)]));
+      const row = await current(a);
+      const existing = await s.crm.create(a, { name: company.name, city: company.city });
+      await assert.rejects(s.dialogue.callback(a, row.id, 'confirm', row.preview_version), {
+        status: 409,
+      });
+      assert.equal((await s.crm.list(a)).length, 1);
+      assert.equal(await count(existing.id, 'contact'), 0);
+    });
+    await t.test('failure saving a card contact rolls back its new company', async (t) => {
+      const a = await actor();
+      await submitPhoto(a, plan([contact(named('Визитка Откат'))]));
+      const row = await current(a);
+      const create = s.crm.createRecord.bind(s.crm);
+      t.mock.method(s.crm, 'createRecord', async (...args: Parameters<typeof create>) => {
+        await create(...args);
+        throw new Error('contact write failed');
+      });
+      await assert.rejects(
+        s.dialogue.callback(a, row.id, 'confirm', row.preview_version),
+        /contact write failed/,
+      );
+      assert.equal((await s.crm.list(a)).length, 0);
+      assert.equal((await current(a)).status, 'ready');
+    });
+    await t.test('a card resolves holding aliases and rechecks them at confirmation', async () => {
+      const a = await actor();
+      const card = plan([contact(named('Русская медная компания'))]);
+      await submitPhoto(a, card);
+      const pending = await current(a);
+      const existing = await s.crm.create(a, { name: 'РМК', segment: 'holding' });
+      await assert.rejects(s.dialogue.callback(a, pending.id, 'confirm', pending.preview_version), {
+        status: 409,
+      });
+      await s.dialogue.callback(a, pending.id, 'skip');
+      await submitPhoto(a, card);
+      const selection = await current(a);
+      assert.equal(selection.status, 'selecting');
+      assert.equal(selection.options[0].id, existing.id);
+      assert.equal((await s.crm.list(a)).length, 1);
+    });
+    await t.test('a business card distinguishes namesakes with different legal forms', async () => {
+      const a = await actor();
+      const original = await s.crm.create(a, { name: 'Маяк', legalForm: 'ООО' });
+      await submitPhoto(a, plan([contact(named('АО Маяк'))]));
+      const row = await current(a);
+      assert.equal(row.snapshot.newCompany.name, 'АО Маяк');
+      await s.dialogue.callback(a, row.id, 'confirm', row.preview_version);
+      assert.equal(await count(original.id, 'contact'), 0);
+      const created = (await s.crm.list(a)).find((c) => c.name === 'АО Маяк');
+      assert.ok(created);
+      assert.equal(await count(created.id, 'contact'), 1);
+    });
+    await t.test('a card with extra details asks before attaching to a namesake', async () => {
+      const a = await actor();
+      const existing = await s.crm.create(a, { name: 'Альфа Визитка' });
+      const company = { ...named(existing.name, 'Москва'), inn: '7707083893' };
+      await submitPhoto(a, plan([contact(company)]));
+      const row = await current(a);
+      assert.equal(row.status, 'selecting');
+      assert.equal(row.options[0].id, existing.id);
+      const [context] = await db.query('SELECT company FROM dialogue_state WHERE user_id=$1', [
+        a.id,
+      ]);
+      assert.equal(context.company.id, undefined);
+      await s.dialogue.callback(a, row.id, 'choose', 0);
+      assert.equal(await count(existing.id, 'contact'), 0);
+      await s.dialogue.callback(a, row.id, 'confirm', (await current(a)).preview_version);
+      assert.equal(await count(existing.id, 'contact'), 1);
+      assert.deepEqual(await s.crm.list(a), [existing]);
+    });
+    await t.test(
       'photo of company proposes creation; import preserves existing notes and previews changes',
       async () => {
         const a = await actor();
@@ -894,8 +1040,15 @@ test('dialogue actions, durable context and individual confirmations', async (t)
         assert.match(await messages(a), /Для какой компании/);
         assert.equal((await s.crm.list(a)).length, 0);
         await s.dialogue.callback(a, (await current(a)).id, 'skip');
-        await submitPhoto(a, plan([contact(named('Не существует'))]));
-        assert.match(await messages(a), /Сначала создайте/);
+        const card = contact(named('Не существует'));
+        await submitPhoto(a, plan([{ ...card, data: { ...person, name: null } }]));
+        assert.equal((await current(a)).status, 'needs_info');
+        await s.dialogue.callback(a, (await current(a)).id, 'skip');
+        await submitPhoto(a, plan([card]));
+        const pending = await current(a);
+        assert.equal(pending.status, 'ready');
+        await s.dialogue.callback(a, pending.id, 'skip');
+        await s.dialogue.callback(a, pending.id, 'confirm', pending.preview_version);
         assert.equal((await s.crm.list(a)).length, 0);
       },
     );

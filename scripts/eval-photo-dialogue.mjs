@@ -28,6 +28,7 @@ const cases = [
     card: card + '\nООО Тестовая Альфа',
     kind: 'contact_create',
     company: 'named',
+    lastCompany: { name: 'Другая компания', inn: '', city: '' },
   },
   {
     name: 'business card uses last company',
@@ -158,7 +159,11 @@ try {
       }
       if (c.kind === 'contact_create') {
         assert.match(action.data.name, /Иванов/);
+        assert.match(action.data.name, /(?:^|\s)Иван(?:\s|$)/);
+        assert.match(action.data.role, /директор/i);
+        assert.equal(action.data.phone.replace(/\D/g, ''), '79991112233');
         assert.equal(action.data.email, 'ivan@example.com');
+        if (c.company === 'named') assert.match(action.company.name, /Тестовая Альфа/);
       }
       if (c.kind === 'company_import') assert.match(action.data.notes, /Тестовая,? 1/);
       console.log(`PASS ${c.name}`);

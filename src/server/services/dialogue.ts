@@ -24,6 +24,7 @@ import { LetterBot } from './letter-bot';
 import { LetterService } from './letters';
 import { ReportService } from './reports';
 import { photoInstructions } from './photo-input';
+import { importedLegalForm } from './import-normalization';
 import {
   salesInstructions,
   normalizeSales,
@@ -44,6 +45,8 @@ type CompanyContext = { id?: string; name: string; inn: string; city: string };
 const editable = ['queued', 'ready', 'selecting', 'needs_info'];
 const pending = [...editable, 'executing'];
 const queueLimit = 5;
+// Carry only the server-established photo origin across edits, never a previous write decision.
+const cardOrigin = (row: any) => (row.snapshot?.businessCard ? { businessCard: true } : null);
 const normalize = (s: string) =>
   s
     .toLocaleLowerCase('ru')
@@ -51,6 +54,10 @@ const normalize = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 const companyName = (s: string) => normalize(s).replace(/^(ооо|ао|пао|оао|зао|ип)\s+/u, '');
+const cardCompanyKey = (name: string) => {
+  const mention = classifyHoldingMention(name);
+  return companyName(companyDisplayName(mention.companyName || mention.holdingName || name));
+};
 const supplied = (data: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null));
 const titles: Record<DialogueAction['kind'], string> = {
@@ -298,13 +305,15 @@ export class DialogueService {
         if (ref.mode === 'named' && ref.name) {
           const same =
             row.company &&
-            companyName(ref.name) === companyName(row.company.name) &&
+            (row.snapshot?.businessCard
+              ? normalize(ref.name) === normalize(row.company.name)
+              : companyName(ref.name) === companyName(row.company.name)) &&
             (!ref.inn || ref.inn === row.company.inn) &&
             (!ref.city || normalize(ref.city) === normalize(row.company.city));
           if (!same) row.company = { name: ref.name, inn: ref.inn, city: ref.city };
         }
         row.payload = action;
-        row.snapshot = null;
+        row.snapshot = cardOrigin(row);
         const laterRunning = open.filter(
           (other) =>
             other.id !== row.id && other.status === 'executing' && requestsConflict(other, row),
@@ -393,6 +402,12 @@ export class DialogueService {
       let last: CompanyContext | null = state.company;
       const predecessors =
         plan.mode === 'replace' ? open.filter((r) => r.status === 'executing') : [...open];
+      const single = plan.actions.length === 1 ? plan.actions[0] : undefined;
+      const businessCard =
+        !!image &&
+        single?.kind === 'contact_create' &&
+        single.company.mode === 'named' &&
+        !!single.company.name;
       for (const [position, action] of plan.actions.entries()) {
         const ref = action.company;
         const bound = action.kind.startsWith('signature_')
@@ -407,7 +422,7 @@ export class DialogueService {
         const task = { id, report_id: report.id, payload: action, company: bound };
         const dependencies = predecessors.filter((p) => requestsConflict(p, task)).map((p) => p.id);
         await tx.query(
-          'INSERT INTO dialogue_actions(id,user_id,report_id,position,payload,company,depends_on) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          'INSERT INTO dialogue_actions(id,user_id,report_id,position,payload,company,depends_on,snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
           [
             id,
             actor.id,
@@ -416,6 +431,7 @@ export class DialogueService {
             JSON.stringify(action),
             bound ? JSON.stringify(bound) : null,
             dependencies,
+            businessCard ? JSON.stringify({ businessCard: true }) : null,
           ],
         );
         predecessors.push(task);
@@ -425,14 +441,14 @@ export class DialogueService {
           dependsOn: dependencies,
         });
       }
-      if (plan.discussedCompany?.mode === 'named' && plan.discussedCompany.name)
+      if (!businessCard && plan.discussedCompany?.mode === 'named' && plan.discussedCompany.name)
         last = {
           name: plan.discussedCompany.name,
           inn: plan.discussedCompany.inn,
           city: plan.discussedCompany.city,
         };
-      // Resolve only exact, accessible and unique matches. Never guess a company ID.
-      if (last && !last.id) {
+      // A card binds the ID only in prepare or after an explicit choice.
+      if (!businessCard && last && !last.id) {
         const matches = this.matches(await this.accessible(tx, actor), last);
         if (matches.length === 1) last = this.context(matches[0]);
       }
@@ -487,6 +503,20 @@ export class DialogueService {
       )
       .filter((c) => !target.city || normalize(c.data.city) === normalize(target.city));
   }
+  private cardMatches(companies: any[], target: CompanyContext) {
+    // A card may supply a city or INN missing from the existing client record.
+    if (target.inn) {
+      const sameInn = this.matches(companies, { ...target, city: '' });
+      if (sameInn.length) return sameInn;
+    }
+    const key = cardCompanyKey(target.name);
+    const form = importedLegalForm(target.name);
+    return companies.filter(({ data }) => {
+      if ((target.inn && data.inn) || cardCompanyKey(data.name) !== key) return false;
+      const existingForm = data.legalForm || importedLegalForm(data.name);
+      return !form || !existingForm || form === existingForm.toUpperCase();
+    });
+  }
   private async waitForEdit(
     tx: Sql,
     actor: Actor,
@@ -495,7 +525,7 @@ export class DialogueService {
   ) {
     await tx.query(
       "UPDATE dialogue_actions SET status='needs_info',snapshot=$2,options='[]',preview_version=preview_version+1 WHERE id=$1",
-      [row.id, JSON.stringify({ editing: true, question })],
+      [row.id, JSON.stringify({ ...cardOrigin(row), editing: true, question })],
     );
     await tx.query(
       'UPDATE dialogue_state SET revision=revision+1,updated_at=now() WHERE user_id=$1',
@@ -517,7 +547,7 @@ export class DialogueService {
   ) {
     await tx.query("UPDATE dialogue_actions SET status='needs_info',snapshot=$2 WHERE id=$1", [
       row.id,
-      JSON.stringify({ question: text, remedy }),
+      JSON.stringify({ ...cardOrigin(row), question: text, remedy }),
     ]);
     await this.reports.notify(tx, actor.telegramId, {
       text: `Следующая задача: ${titles[row.payload.kind as DialogueAction['kind']]}\n${row.company ? `Компания: ${companyDisplayName(row.company.name)}\n` : ''}${remedy ? 'Выполнить невозможно: ' : ''}${text}\nУточните текстом или голосом.`,
@@ -542,7 +572,7 @@ export class DialogueService {
       );
     await tx.query(
       "UPDATE dialogue_actions SET status='selecting',options=$2,snapshot=$3 WHERE id=$1",
-      [row.id, JSON.stringify(options), JSON.stringify({ choice: type })],
+      [row.id, JSON.stringify(options), JSON.stringify({ ...cardOrigin(row), choice: type })],
     );
     await this.reports.notify(tx, actor.telegramId, {
       text: `${titles[row.payload.kind as DialogueAction['kind']]}\nВыберите ${type === 'company' ? 'компанию' : type === 'contact' ? 'контакт' : 'подпись'}. Затем — подтверждение.\n\n${options.map((o, i) => `${i + 1}. ${o.label.slice(0, 240)}`).join('\n')}`,
@@ -687,8 +717,9 @@ export class DialogueService {
         );
 
       const mention = classifyHoldingMention(row.company.name);
+      const card = a.kind === 'contact_create' && snapshot.businessCard && !row.company.id;
       if (
-        (a.kind === 'company_create' || a.kind === 'company_import') &&
+        (a.kind === 'company_create' || a.kind === 'company_import' || card) &&
         mention.sites &&
         !mention.companyName &&
         !mention.holdingName
@@ -703,15 +734,24 @@ export class DialogueService {
         ...row.company,
         name: mention.companyName || mention.holdingName || row.company.name,
       };
+      const companies = await this.accessible(tx, actor, a.kind === 'company_restore');
       const matches = row.company.id
-        ? (await this.accessible(tx, actor, a.kind === 'company_restore')).filter(
-            (c) => c.id === row.company.id,
-          )
-        : this.matches(
-            await this.accessible(tx, actor, a.kind === 'company_restore'),
-            a.kind === 'company_import' ? { ...matchingCompany, city: '' } : matchingCompany,
-          );
-      if (matches.length > 1)
+        ? companies.filter((c) => c.id === row.company.id)
+        : card
+          ? this.cardMatches(companies, row.company)
+          : this.matches(
+              companies,
+              a.kind === 'company_import' ? { ...matchingCompany, city: '' } : matchingCompany,
+            );
+      const candidate = matches[0]?.data;
+      if (
+        matches.length > 1 ||
+        (card &&
+          candidate &&
+          (normalize(candidate.name) !== normalize(row.company.name) ||
+            (row.company.inn && candidate.inn !== row.company.inn) ||
+            (row.company.city && normalize(candidate.city) !== normalize(row.company.city))))
+      )
         return this.choices(
           tx,
           actor,
@@ -761,7 +801,14 @@ export class DialogueService {
             ? 'Компания в архиве не найдена. Уточните название.'
             : 'Активная компания не найдена. Уточните название.',
         );
-      if (!matches.length && a.kind !== 'company_create' && a.kind !== 'letter')
+      if (card && !matches.length) {
+        snapshot.newCompany = companySchema.parse({
+          name: row.company.name,
+          city: row.company.city,
+          inn: row.company.inn,
+          segment: 'unknown',
+        });
+      } else if (!matches.length && a.kind !== 'company_create' && a.kind !== 'letter')
         return this.ask(
           tx,
           actor,
@@ -998,32 +1045,39 @@ export class DialogueService {
       [row.id, JSON.stringify(snapshot)],
     );
     const companyText = row.company
-      ? `Компания: ${companyDisplayName(row.company.name)}\n${a.kind === 'letter' ? '' : `Город: ${row.company.city || '—'} · ИНН: ${row.company.inn || '—'}\n`}`
+      ? `Компания: ${snapshot.businessCard ? row.company.name : companyDisplayName(row.company.name)}\n${a.kind === 'letter' ? '' : `Город: ${row.company.city || '—'} · ИНН: ${row.company.inn || '—'}\n`}`
       : '';
-    let previewText = `${snapshot.defaultStep ? 'Назначить подпись по умолчанию' : titles[a.kind]}\n${companyText}\n${notice}${data?.success ? (changes ?? fieldsText(data.data)) : ''}\n\nПодтвердите или уточните текстом/голосом.`;
+    const title = snapshot.newCompany
+      ? 'Новая компания и контакт'
+      : snapshot.defaultStep
+        ? 'Назначить подпись по умолчанию'
+        : titles[a.kind];
+    let previewText = `${title}\n${companyText}\n${notice}${data?.success ? (changes ?? fieldsText(data.data)) : ''}\n\nПодтвердите или уточните текстом/голосом.`;
     while (previewText.length > 3900) {
       await this.reports.notify(tx, actor.telegramId, { text: previewText.slice(0, 3900) });
       previewText = previewText.slice(3900);
     }
+    const confirm = {
+      text: snapshot.newCompany ? 'Создать компанию и контакт' : 'Подтвердить',
+      callback_data: `da:${row.id}:${preview.preview_version}`,
+    };
+    const cancel = {
+      text: a.kind === 'letter' || snapshot.newCompany ? 'Отменить' : 'Отменить задачу',
+      callback_data: `dx:${row.id}`,
+    };
+    const edit = {
+      text: a.kind === 'letter' || snapshot.newCompany ? 'Редактировать' : 'Редактировать запрос',
+      callback_data: `de:${row.id}`,
+    };
     await this.reports.notify(tx, actor.telegramId, {
       text: previewText,
       reply_markup: {
         inline_keyboard:
-          row.payload.kind === 'letter'
-            ? [
-                [
-                  { text: 'Отменить', callback_data: `dx:${row.id}` },
-                  { text: 'Подтвердить', callback_data: `da:${row.id}:${preview.preview_version}` },
-                  { text: 'Редактировать', callback_data: `de:${row.id}` },
-                ],
-              ]
-            : [
-                [
-                  { text: 'Подтвердить', callback_data: `da:${row.id}:${preview.preview_version}` },
-                  { text: 'Отменить задачу', callback_data: `dx:${row.id}` },
-                ],
-                [{ text: 'Редактировать запрос', callback_data: `de:${row.id}` }],
-              ],
+          a.kind === 'letter'
+            ? [[cancel, confirm, edit]]
+            : snapshot.newCompany
+              ? [[confirm], [edit, cancel]]
+              : [[confirm, cancel], [edit]],
       },
     });
   }
@@ -1223,7 +1277,7 @@ export class DialogueService {
         );
         const selected = row.options[index!];
         const choice = row.snapshot.choice;
-        row.snapshot = {};
+        row.snapshot = cardOrigin(row) ?? {};
         if (choice === 'company') {
           const previousName = row.company.name;
           const c = await this.crm.company(actor, selected.id, tx, true);
@@ -1359,14 +1413,23 @@ export class DialogueService {
         s.signature.id,
         actor.id,
       ]);
-    else if (a.kind === 'company_create') {
+    else if (a.kind === 'company_create' || (a.kind === 'contact_create' && s.newCompany)) {
       await tx.query('SELECT pg_advisory_xact_lock(7142503)');
-      requireCondition(
-        !this.matches(await this.accessible(tx, actor), row.company).length,
-        409,
-        'Компания уже появилась в CRM. Уточните запрос',
+      const companies = await this.accessible(tx, actor);
+      const matches = s.newCompany
+        ? this.cardMatches(companies, s.newCompany)
+        : this.matches(companies, row.company);
+      requireCondition(!matches.length, 409, 'Компания уже появилась в CRM. Уточните запрос');
+      const c = await this.crm.create(
+        actor,
+        companySchema.parse(s.newCompany ?? s.data),
+        actor.id,
+        tx,
       );
-      const c = await this.crm.create(actor, companySchema.parse(s.data), actor.id, tx);
+      if (a.kind === 'contact_create') {
+        await this.crm.createRecord(actor, c.id, 'contact', s.data, null, tx);
+        s.company = { id: c.id };
+      }
       const state = await this.state(tx, actor.id);
       if (state.company && companyName(state.company.name) === companyName(c.name))
         await this.remember(tx, actor.id, { id: c.id, name: c.name, city: c.city, inn: c.inn });
@@ -1438,7 +1501,9 @@ export class DialogueService {
       [row.id],
     );
     await this.reports.notify(tx, actor.telegramId, {
-      text: `Выполнено: ${titles[a.kind]}${row.company ? ` · ${companyDisplayName(row.company.name)}` : ''}.`,
+      text: s.newCompany
+        ? `Компания и контакт сохранены. ${companyDisplayName(row.company.name)} · ${s.data.name}`
+        : `Выполнено: ${titles[a.kind]}${row.company ? ` · ${companyDisplayName(row.company.name)}` : ''}.`,
     });
   }
 }
