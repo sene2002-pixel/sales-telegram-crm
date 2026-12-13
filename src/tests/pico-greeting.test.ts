@@ -23,6 +23,7 @@ test('bot help stays compact without dropping confirmation and privacy rules', (
     'OpenAI',
     'пароли',
     'JPEG/PNG',
+    'фото визитки без команды',
     'Отменить задачу',
   ])
     assert.ok(help.includes(text), text);
@@ -41,7 +42,8 @@ test('Pico greeting introduces implemented features without promising autonomous
     'PDF отправлю только тебе в Telegram',
     'Клиенту письмо не отправляю',
     'в существующих компаниях',
-    'Аудио передаётся OpenAI',
+    'По фото визитки',
+    'Аудио, текст и фото обрабатывает OpenAI',
     'Не отправляй пароли и лишние персональные данные',
   ])
     assert.ok(picoGreeting.includes(text));
