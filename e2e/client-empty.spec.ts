@@ -1,12 +1,10 @@
-import { expect, type Locator, test } from '@playwright/test';
-import { clients, prepareDemoAuth } from './helpers';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import { clients, navigate, prepareDemoAuth } from './helpers';
 
-test('New manager can read the empty client card and start adding a client', async ({
-  page,
-}, info) => {
-  const mobile = info.project.name === 'mobile';
+async function openEmptyAccount(page: Page, mobile: boolean) {
   await prepareDemoAuth(page);
   await page.route('**/api/companies', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/records/project', (route) => route.fulfill({ json: [] }));
   if (mobile) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(() => {
@@ -27,6 +25,13 @@ test('New manager can read the empty client card and start adding a client', asy
   }
   await page.goto('/');
   if (!mobile) await page.getByRole('button', { name: 'Менеджер', exact: true }).click();
+}
+
+test('New manager can read the empty client card and start adding a client', async ({
+  page,
+}, info) => {
+  const mobile = info.project.name === 'mobile';
+  await openEmptyAccount(page, mobile);
   await clients(page);
 
   const empty = page.getByRole('heading', { name: 'Клиентов пока нет', exact: true });
@@ -156,4 +161,48 @@ test('New manager can read the empty client card and start adding a client', asy
     const keypad = page.getByRole('region', { name: 'Клавиатура Pico' });
     await expectInsideSafeArea(keypad.getByRole('button', { name: 'Готово', exact: true }));
   }
+});
+
+test('Empty projects fit above navigation with settings and usable filters', async ({
+  page,
+}, info) => {
+  const mobile = info.project.name === 'mobile';
+  await openEmptyAccount(page, mobile);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await navigate(page, 'Проекты');
+  const guide = page.locator('.pico-guide');
+  await expect(guide.getByText('Срок реализации')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: info.outputPath('projects-empty-390.png') });
+  const nav = page.getByRole('navigation', { name: 'Основная навигация' });
+  const footer = (await nav.boundingBox())!;
+  const card = (await guide.boundingBox())!;
+  expect(footer.y - card.y - card.height).toBeCloseTo(24, 0);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(845);
+  const gear = page.getByRole('button', { name: 'Дополнительное меню' });
+  await expect(gear).toHaveCSS('width', '44px');
+  await expect(gear).toHaveCSS('height', '44px');
+  await gear.click();
+  await expect(page.getByRole('button', { name: 'Обновить', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  const search = page.getByLabel('Поиск проектов');
+  await expect(search.locator('..')).toHaveCSS('height', '40px');
+  const filter = page.getByRole('button', { name: 'Фильтры проектов', exact: true });
+  await expect(filter).toHaveCSS('height', '36px');
+  const add = page.getByRole('button', { name: 'Добавить проект', exact: true });
+  await expect(add).toHaveCSS('height', '48px');
+  await expect(guide.locator('.pico-guide-row')).toHaveCount(4);
+  for (const row of await guide.locator('.pico-guide-row').all())
+    await expect(row).toHaveCSS('height', '56px');
+  await filter.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const last = guide.getByText('Когда закупка и поставка');
+  await last.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const box = (await last.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await add.click();
+  await expect(page.getByRole('dialog', { name: 'Новый проект' })).toBeVisible();
 });

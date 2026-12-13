@@ -107,7 +107,9 @@ export function Modal({
         dialog.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
         ),
-      ).filter((el) => el.getClientRects().length > 0);
+      ).filter(
+        (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible',
+      );
     (initialFocusRef?.current || focusable()[0] || dialog).focus();
     const onKey = (event: KeyboardEvent) => {
       if (
@@ -804,29 +806,16 @@ function homeTaskDateLabel(due: string | null) {
   return due === today() ? `Сегодня, ${label}` : label;
 }
 
-function TaskFields({
+function TaskDescription({
   data,
   onChange,
-  contacts,
-  projects,
-  projectId,
-  onProjectChange,
-  clientRow,
   homeTask,
 }: {
   data: TaskData;
   onChange: (data: TaskData) => void;
-  contacts: CrmRecord[];
-  projects: CrmRecord[];
-  projectId: string;
-  onProjectChange: (id: string) => void;
-  clientRow?: ReactNode;
   homeTask?: HomeTaskDraft;
 }) {
-  const [projectOpen, setProjectOpen] = useState(false),
-    [contactOpen, setContactOpen] = useState(false),
-    [typeOpen, setTypeOpen] = useState(false);
-  const textInput = (
+  return (
     <GrowingTextarea
       className="pico-task-textarea"
       aria-label={homeTask ? 'Что нужно сделать?' : 'Задача'}
@@ -858,6 +847,30 @@ function TaskFields({
       onChange={(e) => onChange({ ...data, text: e.target.value })}
     />
   );
+}
+
+function TaskFields({
+  data,
+  onChange,
+  contacts,
+  projects,
+  projectId,
+  onProjectChange,
+  clientRow,
+  homeTask,
+}: {
+  data: TaskData;
+  onChange: (data: TaskData) => void;
+  contacts: CrmRecord[];
+  projects: CrmRecord[];
+  projectId: string;
+  onProjectChange: (id: string) => void;
+  clientRow?: ReactNode;
+  homeTask?: HomeTaskDraft;
+}) {
+  const [projectOpen, setProjectOpen] = useState(false),
+    [contactOpen, setContactOpen] = useState(false),
+    [typeOpen, setTypeOpen] = useState(false);
   const typePicker = (
     <div className="pico-chip-field">
       {!homeTask && <div className="pico-field-heading">Тип задачи</div>}
@@ -882,7 +895,6 @@ function TaskFields({
   );
   return (
     <>
-      {textInput}
       <div className="pico-picker-box">
         <PickerRow label="Дата" icon="calendar">
           {homeTask && (
@@ -1075,6 +1087,33 @@ export function TaskComposer({
       )}
     </>
   );
+  const details = (
+    <>
+      <TaskFields
+        data={data}
+        onChange={setData}
+        contacts={contacts}
+        projects={projects.filter((p) => p.companyId === companyId)}
+        projectId={projectId}
+        onProjectChange={setProjectId}
+        clientRow={clientRow}
+        homeTask={homeTask}
+      />
+      {contactError && (
+        <p role="alert" className="error">
+          Контакты не загружены: {contactError}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <button className="primary" disabled={busy || (!!homeTask && !data.text.trim())}>
+        {busy ? 'Сохраняем…' : homeTask ? 'Создать задачу' : 'Добавить задачу'}
+      </button>
+    </>
+  );
   return (
     <form
       className="pico-compact-form pico-task-composer"
@@ -1104,29 +1143,14 @@ export function TaskComposer({
         }
       }}
     >
-      <TaskFields
-        data={data}
-        onChange={setData}
-        contacts={contacts}
-        projects={projects.filter((p) => p.companyId === companyId)}
-        projectId={projectId}
-        onProjectChange={setProjectId}
-        clientRow={clientRow}
-        homeTask={homeTask}
-      />
-      {contactError && (
-        <p role="alert" className="error">
-          Контакты не загружены: {contactError}
-        </p>
+      <TaskDescription data={data} onChange={setData} homeTask={homeTask} />
+      {isHomeTask ? (
+        <div className="pico-task-details">
+          <div>{details}</div>
+        </div>
+      ) : (
+        details
       )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      <button className="primary" disabled={busy || (!!homeTask && !data.text.trim())}>
-        {busy ? 'Сохраняем…' : homeTask ? 'Создать задачу' : 'Добавить задачу'}
-      </button>
     </form>
   );
 }
@@ -1427,14 +1451,17 @@ export function RecordForm({
         </>
       )}
       {kind === 'task' && (
-        <TaskFields
-          data={data}
-          onChange={setData}
-          contacts={contacts}
-          projects={projects}
-          projectId={projectId}
-          onProjectChange={setProjectId}
-        />
+        <>
+          <TaskDescription data={data} onChange={setData} />
+          <TaskFields
+            data={data}
+            onChange={setData}
+            contacts={contacts}
+            projects={projects}
+            projectId={projectId}
+            onProjectChange={setProjectId}
+          />
+        </>
       )}
       {kind === 'activity' && (
         <>

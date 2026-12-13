@@ -183,6 +183,16 @@ test('Home task sheet waits for a tap and returns from compact keyboard editing 
   await expect(description).toBeFocused();
   await expect(fields).toBeVisible(); // Focus alone can come from a hardware keyboard.
   await expect(create).toBeVisible();
+  // Telegram can report several heights while the keyboard is opening.
+  const title = sheet.getByRole('heading', { name: 'Новая задача' });
+  const titleStep = await title.evaluate((heading) => {
+    const keyboard = (window as any).__keyboard;
+    keyboard.resize(680);
+    const before = heading.getBoundingClientRect().top;
+    keyboard.resize(665);
+    return Math.abs(heading.getBoundingClientRect().top - before);
+  });
+  expect(titleStep).toBeLessThanOrEqual(40);
   await resize(page, 430);
   await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'true');
   await expect(description).toHaveAttribute('enterkeyhint', 'done');
@@ -193,11 +203,19 @@ test('Home task sheet waits for a tap and returns from compact keyboard editing 
   await description.fill('Согласовать встречу');
   await visibleField(description, 430);
   const keyboard = (await page.locator('#synthetic-keyboard').boundingBox())!;
+  await expect
+    .poll(async () => {
+      const input = (await description.boundingBox())!;
+      return keyboard.y - (input.y + input.height);
+    })
+    .toBeLessThanOrEqual(40);
   const dialog = (await sheet.boundingBox())!;
-  const input = (await description.boundingBox())!;
   expect(dialog.y + dialog.height).toBeCloseTo(keyboard.y, 0);
-  expect(keyboard.y - (input.y + input.height)).toBeLessThanOrEqual(40);
   await page.screenshot({ path: info.outputPath('home-task-typing.png') });
+  await description.press('Tab');
+  await expect(sheet.getByRole('button', { name: 'Закрыть', exact: true })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(description).toBeFocused();
 
   // iOS can dismiss the keyboard without blurring its textarea.
   await resize(page, 844);
@@ -231,6 +249,7 @@ test('Home task sheet waits for a tap and returns from compact keyboard editing 
   await resize(page, 430);
   await expect(viewport).toHaveAttribute('data-pico-keyboard-open', 'true');
   await expect(clientSearch).toBeFocused();
+  await visibleField(clientSearch, 430);
   await expect(fields).toBeVisible();
   await resize(page, 844);
 

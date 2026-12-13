@@ -40,7 +40,7 @@ import {
 } from './Screens';
 import './styles.css';
 import './home.css';
-import './client-empty.css';
+import './empty-list.css';
 import { HomeExtras } from './HomeExtras';
 import { HomeIdea } from './HomeIdea';
 import picoAvatar from '../../public/brand/pico-avatar.png';
@@ -639,7 +639,8 @@ function App() {
     ...(user.role !== 'manager' ? [['team', 'Команда']] : []),
     ...(user.role === 'admin' ? [['users', 'Пользователи']] : []),
   ];
-  const showSettingsMenu = !['projects', 'tasks', 'analytics'].includes(tab);
+  const showProjectGuide = tab === 'projects' && !scopeBusy && !scopeFailed && !projects.length;
+  const showSettingsMenu = showProjectGuide || !['projects', 'tasks', 'analytics'].includes(tab);
   const scopeScreen = !['profile', 'users', 'team'].includes(tab);
   const showClientGuide =
     tab === 'companies' &&
@@ -725,7 +726,7 @@ function App() {
         </div>
       </aside>
       <main
-        className={`workspace ${tab === 'home' ? 'pico-home-workspace' : showClientGuide ? 'pico-empty-clients' : ''}`}
+        className={`workspace ${tab === 'home' ? 'pico-home-workspace' : showClientGuide || showProjectGuide ? 'pico-empty-list' : ''}`}
       >
         <header>
           <div className="header-leading">

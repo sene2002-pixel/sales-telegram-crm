@@ -144,6 +144,11 @@ test('Telegram header: authenticated mobile requests fullscreen and preserves me
         const sheet = page.getByRole('dialog', { name: 'Фильтры', exact: true });
         await expect(sheet).toBeVisible();
         await sheet.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      } else if (
+        tab === 'Проекты' &&
+        (await page.getByRole('heading', { name: 'Проектов пока нет' }).isVisible())
+      ) {
+        await expect(gear).toBeVisible();
       } else {
         await expect(gear).toHaveCount(0);
       }

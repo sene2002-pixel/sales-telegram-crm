@@ -830,7 +830,9 @@ export function ProjectsScreen(props: Common & { onCreate: () => void; employeeI
     <>
       <div className="section-head">
         <h1>Проекты</h1>
-        {props.employeeId && <p className="pico-employee-context">Проекты клиентов сотрудника</p>}
+        {props.employeeId && props.projects.length > 0 && (
+          <p className="pico-employee-context">Проекты клиентов сотрудника</p>
+        )}
       </div>
       {filtersOpen && (
         <Modal
@@ -1072,9 +1074,14 @@ export function ProjectsScreen(props: Common & { onCreate: () => void; employeeI
           icon="projects"
           title={props.projects.length ? 'Проекты не найдены' : 'Проектов пока нет'}
           text={
-            props.projects.length
-              ? 'Измените поиск или фильтры.'
-              : 'Добавьте новый проект: строительство, модернизация или расширение.'
+            props.projects.length ? (
+              'Измените поиск или фильтры.'
+            ) : (
+              <>
+                Добавьте новый проект: строительство, <br />
+                модернизация или расширение.
+              </>
+            )
           }
         />
       )}
