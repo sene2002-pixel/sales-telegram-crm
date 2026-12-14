@@ -109,9 +109,11 @@ const supplied = (v: unknown) => v !== undefined && v !== null && v !== '';
 const phoneKey = (v: string) => v.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7');
 const sameContact = (a: any, b: any) =>
   !(a.phone && b.phone && phoneKey(a.phone) !== phoneKey(b.phone)) &&
+  !(a.extension && b.extension && a.extension !== b.extension) &&
   (!!(
     a.phone &&
     b.phone &&
+    a.extension === b.extension &&
     !phoneKey(a.phone).startsWith('7800') &&
     phoneKey(a.phone) === phoneKey(b.phone)
   ) ||

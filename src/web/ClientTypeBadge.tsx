@@ -1,5 +1,4 @@
 import { primarySegments } from '../shared/contracts';
-import { Icon, industryIcon } from './Icons';
 import type { ReactNode } from 'react';
 
 const types = {
@@ -82,30 +81,15 @@ const types = {
   { color: string; background: string; glyph: ReactNode }
 >;
 
-export function ClientTypeBadge({
-  segment = '',
-  industry = '',
-  large = false,
-}: {
-  segment?: string;
-  industry?: string;
-  large?: boolean;
-}) {
+export function ClientTypeBadge({ segment, large = false }: { segment?: string; large?: boolean }) {
+  const key = primarySegments.find((value) => value === segment) ?? 'end_client';
+  const type = types[key];
   const size = large ? 21 : 16;
   const className = 'icon-badge pico-client-type-badge' + (large ? ' is-large' : '');
-  if (!Object.hasOwn(types, segment)) {
-    const [name, color] = industryIcon(industry, segment);
-    return (
-      <span className={className + ' badge-' + color}>
-        <Icon name={name} size={size} />
-      </span>
-    );
-  }
-  const type = types[segment as keyof typeof types];
   return (
     <span
       className={className}
-      data-client-type={segment}
+      data-client-type={key}
       style={{ color: type.color, backgroundColor: type.background }}
     >
       <svg

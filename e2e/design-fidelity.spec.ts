@@ -1,5 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
-import { navigate, openHomeTaskSchedule, prepareDemoAuth } from './helpers';
+import { navigate, openCompany, openHomeTaskSchedule, prepareDemoAuth } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await prepareDemoAuth(page);
@@ -508,6 +508,66 @@ test('Design fidelity: long card swipe moves whole cell and keeps neutral trash 
   );
 });
 
+test('Design fidelity: client type icons follow the saved category and ignore industry', async ({
+  page,
+}) => {
+  await login(page, 'Администратор');
+  const colors = {
+    holding: 'rgb(107, 120, 232)',
+    end_client: 'rgb(31, 122, 234)',
+    contractor: 'rgb(168, 105, 46)',
+    integrator: 'rgb(19, 132, 155)',
+    grid_company: 'rgb(176, 122, 0)',
+    oem: 'rgb(91, 107, 140)',
+    distributor: 'rgb(23, 138, 85)',
+    design_institute: 'rgb(199, 76, 134)',
+  };
+  const prefix = `Тип ${Date.now()} `;
+  for (const segment of [...Object.keys(colors), 'unknown']) {
+    await api(page, '/companies', { name: prefix + segment, segment, industry: 'Нефтегаз' });
+  }
+  await page.reload();
+  await navigate(page, 'Клиенты');
+  const card = (segment: string) => page.locator('.cc-card').filter({ hasText: prefix + segment });
+  const badge = (segment: string) =>
+    card(segment).locator('.pico-client-row .pico-client-type-badge');
+  const glyphs = new Set<string>();
+  for (const [segment, color] of Object.entries(colors)) {
+    const icon = badge(segment);
+    await expect(icon).toHaveAttribute('data-client-type', segment);
+    await expect(icon).toHaveCSS('color', color);
+    await expect(icon).toHaveCSS('width', '40px');
+    await expect(icon).toHaveCSS('border-radius', '13px');
+    await expect(icon.locator('svg')).toHaveCSS('width', '21px');
+    await expect(icon.locator('svg')).toHaveAttribute('stroke-width', '1.9');
+    glyphs.add(await icon.locator('svg').innerHTML());
+  }
+  expect(glyphs.size).toBe(8);
+  const unknown = card('unknown');
+  await expect(unknown).toContainText('Тип не указан');
+  await expect(badge('unknown')).toHaveAttribute('data-client-type', 'end_client');
+  expect(await badge('unknown').innerHTML()).toBe(await badge('end_client').innerHTML());
+  await unknown.locator('.pico-client-row').click();
+  await unknown
+    .locator('.cc-section > summary')
+    .filter({ hasText: /^Данные/ })
+    .click();
+  const category = unknown.getByRole('button', { name: 'Изменить Категория', exact: true });
+  await category.click();
+  await unknown.getByRole('combobox', { name: 'Категория' }).selectOption('integrator');
+  await expect(badge('unknown')).toHaveAttribute('data-client-type', 'end_client');
+  await unknown.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(category).toHaveText('Интегратор');
+  await expect(badge('unknown')).toHaveAttribute('data-client-type', 'integrator');
+  await openCompany(page, prefix + 'unknown');
+  const detail = page.locator('.company-detail-type');
+  await expect(detail).toHaveText('Интегратор');
+  await expect(detail.locator('.pico-client-type-badge')).toHaveAttribute(
+    'data-client-type',
+    'integrator',
+  );
+});
+
 test('Design fidelity: holding allocation replaces estimates and linked customer repeatedly opens inline', async ({
   page,
 }, info) => {
@@ -555,6 +615,12 @@ test('Design fidelity: holding allocation replaces estimates and linked customer
   const link = parent
     .locator('.holding-members')
     .getByRole('button', { name: child.name, exact: true });
+  const icon = link.locator('.pico-client-type-badge');
+  await expect(icon).toHaveAttribute('data-client-type', 'end_client');
+  await expect(icon).toHaveCSS('width', '30px');
+  await expect(icon).toHaveCSS('border-radius', '10px');
+  await expect(icon.locator('svg')).toHaveCSS('width', '16px');
+  await expect(icon.locator('svg')).toHaveAttribute('stroke-width', '2.2');
   await link.click();
   await expect(customer.locator('.pico-client-row')).toHaveAttribute('aria-expanded', 'true');
   await customer.locator('.pico-client-row').click();

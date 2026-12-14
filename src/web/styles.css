@@ -1227,41 +1227,9 @@ button {
   color: #9b49e8;
   background: #f0e7fc;
 }
-.badge-green {
-  color: #2ead60;
-  background: #e3f5e9;
-}
 .badge-amber {
   color: #e9a21b;
   background: #fff4db;
-}
-.badge-red {
-  color: #ed536c;
-  background: #fde9ed;
-}
-.badge-teal {
-  color: #1aa5a1;
-  background: #e0f5f3;
-}
-.badge-orange {
-  color: #eb862b;
-  background: #ffeddf;
-}
-.badge-cyan {
-  color: #159cc4;
-  background: #e0f3fc;
-}
-.badge-pink {
-  color: #d63d92;
-  background: #fde6f4;
-}
-.badge-slate {
-  color: #6b7990;
-  background: #edf0f5;
-}
-.badge-brown {
-  color: #a77238;
-  background: #f4ede3;
 }
 .pico-summary {
   display: grid;
@@ -3120,6 +3088,16 @@ html[data-pico-portrait-required='true'] .pico-portrait-guard {
   gap: 8px;
   padding: 8px 0;
   margin: 10px 0;
+}
+.company-detail > .chips {
+  align-items: center;
+}
+.chips > .company-detail-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 0;
+  border-radius: 10px 6px 6px 10px;
 }
 .company-detail-summary,
 .company-detail-actions {

@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Эксплуатация Pico</title>
+    <link rel="stylesheet" href="pico.css" />
+  </head>
+  <body>
+    <section class="cover">
+      <header><b>Pico</b><span>Техническое приложение</span></header>
+      <img src="../../public/brand/pico-avatar.png" alt="Pico" />
+      <h1>Эксплуатация Pico</h1>
+      <p>
+        Техническое приложение для тех, кто развёртывает и поддерживает CRM. Для внутреннего
+        использования.
+      </p>
+      <a href="#contents">Открыть оглавление →</a>
+      <footer><span>Проект · 14 декабря 2026</span><span>Версия a43c486</span></footer>
+    </section>
+    <section id="contents">
+      <header><b>Pico</b><span>Навигация</span></header>
+      <main>
+        <h2>Оглавление</h2>
+        <nav class="toc">
+          <a href="#scheme">Путь данных<b>03</b></a
+          ><a href="#config">Настройки окружения<b>04</b></a
+          ><a href="#start">Запуск и обновление<b>05</b></a
+          ><a href="#health">Проверка после запуска<b>06</b></a
+          ><a href="#backup">База и вложения<b>07</b></a
+          ><a href="#ref">Журналы и спецификация<b>08</b></a>
+        </nav>
+        <aside>
+          Перед работой проверьте название проекта, среду и разрешённые действия. Администратор CRM
+          и оператор сервера имеют разные полномочия.
+        </aside>
+      </main>
+      <footer><a href="#contents">К оглавлению</a><span>02 / 08</span></footer>
+    </section>
+    <section id="scheme">
+      <header><b>Pico</b><span>Архитектура</span></header>
+      <main>
+        <h2>Путь данных</h2>
+        <h3>От чата до карточки</h3>
+        <p>
+          Telegram открывает Mini App. Интерфейс React обращается к HTTP API. Сервер NestJS
+          проверяет данные входа, сессию, активность сотрудника и право на конкретный объект.
+        </p>
+        <p>
+          Webhook принимает события бота. Для отчётов и писем сервер хранит очередь в PostgreSQL.
+          Воркер резервирует работу на ограниченное время. При сбое незавершённое задание может
+          вернуться в обработку.
+        </p>
+        <h3>Где хранятся данные</h3>
+        <p>
+          База связывает сотрудников, клиентов и рабочие записи. Вложения находятся на отдельном
+          томе. Их нужно <a href="#backup">копировать вместе</a>. Встроенный PGlite используется для
+          локальной работы.
+        </p>
+        <h3>Внешние системы</h3>
+        <p>
+          Telegram доставляет сообщения. Обработка голоса, фотографий и писем зависит от
+          настроенного ИИ. Сверка реквизитов через Saby требует отдельного доступа. При сбое реестра
+          проверьте исходные сведения вручную.
+        </p>
+      </main>
+      <footer><a href="#contents">К оглавлению</a><span>03 / 08</span></footer>
+    </section>
+    <section id="config">
+      <header><b>Pico</b><span>Подготовка</span></header>
+      <main>
+        <h2>Настройки окружения</h2>
+        <p>
+          Перед запуском сверьте имена переменных с <code>src/server/config.ts</code> и шаблоном
+          проекта. Значения храните в защищённом окружении.
+        </p>
+        <h3>Вход и маршрутизация</h3>
+        <p>
+          <code>NODE_ENV</code>, <code>DEV_AUTH</code>, <code>PUBLIC_URL</code>. В рабочей среде
+          нужен режим production, отключённый демовход и публичный HTTPS. За прокси проверьте
+          источник клиентского адреса.
+        </p>
+        <h3>Бот и обработка</h3>
+        <p>
+          <code>BOT_TOKEN</code>, <code>SESSION_SECRET</code>, <code>TELEGRAM_WEBHOOK_SECRET</code>,
+          <code>BOOTSTRAP_ADMIN_TELEGRAM_ID</code>. Используйте разные секреты сессии и webhook.
+          Проверьте <code>OPENAI_API_KEY</code> и <code>WORKER_ENABLED</code>.
+        </p>
+        <h3>База и диски</h3>
+        <p>
+          <code>DATABASE_URL</code>, <code>DATABASE_MIGRATE_ON_START</code>, <code>DATA_DIR</code>.
+          Проверьте подключение, права роли базы и возможность записи в том файлов.
+        </p>
+        <aside class="warn">
+          Не включайте дампы окружения в обращения за поддержкой. Уровень доступа в CRM не даёт прав
+          на управление сервером.
+        </aside>
+      </main>
+      <footer><a href="#contents">К оглавлению</a><span>04 / 08</span></footer>
+    </section>
+    <section id="start">
+      <header><b>Pico</b><span>Регламент</span></header>
+      <main>
+        <h2>Запуск и обновление</h2>
+        <ol>
+          <li>
+            Уточните проект Compose, ревизию, предыдущий образ и окно работ. Перед изменениями
+            проверьте <a href="#backup">копию и восстановление</a>. Прочитайте изменения схемы и
+            проверьте совместимость со старой версией.
+          </li>
+          <li>
+            На новой установке подготовьте PostgreSQL, том вложений и HTTPS. При обновлении
+            используйте согласованный коммит из проверенного PR. Соберите образ приложения командой
+            <code>docker compose build app</code>.
+          </li>
+          <li>
+            Если автоматические миграции отключены, сначала примените их с ролью миграции по
+            инструкции установки. Убедитесь, что версия схемы совпадает с релизом.
+          </li>
+          <li>
+            При уже работающей БД обновите только Pico через
+            <code>docker compose up -d --no-deps app</code>. Для новой установки сначала запустите
+            сервис базы и дождитесь готовности.
+          </li>
+        </ol>
+        <aside>
+          При первичной настройке Telegram выполните в контейнере приложения
+          <code>node dist/server/setup-telegram.js</code>. После запуска проверьте
+          <a href="#health">приложение и доставку</a>.
+        </aside>
+      </main>
+      <footer><a href="#contents">К оглавлению</a><span>05 / 08</span></footer>
+    </section>
+    <section id="health">
+      <header><b>Pico</b><span>Контроль</span></header>
+      <main>
+        <h2>Проверка после запуска</h2>
+        <ol>
+          <li>
+            Убедитесь, что контейнер работает на нужной ревизии. Проверьте
+            <code>GET /api/health</code> локально и через внешний HTTPS. Ожидается HTTP 200 и
+            доступность SQL.
+          </li>
+          <li>
+            Проверьте имя бота и совпадение адреса webhook с конфигурацией. В тестовом чате откройте
+            <b>/crm</b>. Убедитесь, что рабочий контур не предлагает выбор деморолей.
+          </li>
+          <li>
+            Откройте контрольную карточку и скачайте тестовое вложение. Проверьте воркер и движение
+            очереди на согласованном стенде.
+          </li>
+        </ol>
+        <h3>Если что-то не работает</h3>
+        <p>
+          При ошибке health проверьте подключение к БД и применение миграций. Если приложение
+          доступно, а бот молчит, проверьте приём webhook и ответ Telegram. Для зависшего отчёта
+          проверьте воркер, лимиты и доступность внешней службы.
+        </p>
+        <aside class="warn">
+          HTTP 200 сам по себе не подтверждает работу Telegram, ИИ и хранилища файлов.
+        </aside>
+      </main>
+      <footer><a href="#contents">К оглавлению</a><span>06 / 08</span></footer>
+    </section>
+    <section id="backup">
+      <header><b>Pico</b><span>Восстановление</span></header>
+      <main>
+        <h2>База и вложения</h2>
+        <h3>Согласованная копия</h3>
+        <ol>
+          <li>
+            Запланируйте паузу в работе. Остановите только приложение Pico. Оставьте БД доступной.
+            Запустите <code>python3 scripts/backup.py backup</code> с параметром
+            <code>--output</code> для нового архива.
+          </li>
+          <li>
+            Проверьте завершение и доступ к архиву. Верните приложение в работу и проверьте
+            <a href="#health">health</a>. В штатном каталоге действует ротация трёх последних полных
+            копий.
+          </li>
+        </ol>
+        <h3>Проверка восстановления</h3>
+        <p>
+          Используйте отдельную пустую среду с отключёнными интеграциями. При остановленном
+          приложении восстановите согласованный архив по <a href="#ref">регламенту</a>. Сравните
+          число клиентов, историю, доступ менеджера и контрольный файл.
+        </p>
+        <aside class="warn">
+          Восстановление заменяет данные. При сбое остановитесь и проверьте согласованность SQL и
+          файлов. Для отката кода с совместимой схемой верните предыдущий образ без замены БД.
+        </aside>
+      </main>
+      <footer><a href="#contents">К оглавлению</a><span>07 / 08</span></footer>
+    </section>
+    <section id="ref">
+      <header><b>Pico</b><span>Диагностика</span></header>
+      <main>
+        <h2>Журналы и спецификация</h2>
+        <h3>С чего начать</h3>
+        <p>
+          Сопоставьте время сбоя с состоянием очереди и журналом приложения. Изучите
+          <code>docker compose logs --tail=100 app</code> в защищённой сессии. Проверьте свободное
+          место, квоты и повторы ошибок. Ограничивайте время расширенной диагностики.
+        </p>
+        <h3>HTTP API</h3>
+        <p>
+          Администратору доступен справочник Swagger по пути <code>/api/docs</code>, когда включён
+          <code>API_DOCS_ENABLED</code>. В рабочем окружении он по умолчанию выключен. Для просмотра
+          нужен собственный действующий сеанс. Выполнение запросов из Swagger отключено.
+        </p>
+        <h3>Документация репозитория</h3>
+        <p>
+          Внутренние ссылки открываются при наличии доступа к исходному коду соответствующего
+          релиза.
+        </p>
+        <p>
+          <a
+            href="https://github.com/sene2002-pixel/sales-telegram-crm/blob/a43c486753913c590550b63f64ddb7d824e1362a/docs/OPERATIONS.md"
+            >Эксплуатация</a
+          >
+          ·
+          <a
+            href="https://github.com/sene2002-pixel/sales-telegram-crm/blob/a43c486753913c590550b63f64ddb7d824e1362a/docs/ARCHITECTURE.md"
+            >Архитектура</a
+          >
+          ·
+          <a
+            href="https://github.com/sene2002-pixel/sales-telegram-crm/blob/a43c486753913c590550b63f64ddb7d824e1362a/docs/API.md"
+            >API и Swagger</a
+          >
+          ·
+          <a
+            href="https://github.com/sene2002-pixel/sales-telegram-crm/blob/a43c486753913c590550b63f64ddb7d824e1362a/docs/DIAGNOSTICS.md"
+            >Диагностика</a
+          >
+          ·
+          <a
+            href="https://github.com/sene2002-pixel/sales-telegram-crm/blob/a43c486753913c590550b63f64ddb7d824e1362a/docs/COMPANY_IMPORT.md"
+            >Импорт</a
+          >
+          ·
+          <a
+            href="https://github.com/sene2002-pixel/sales-telegram-crm/blob/a43c486753913c590550b63f64ddb7d824e1362a/docs/VOICE_FEATURES.md"
+            >Голос и фото</a
+          >
+        </p>
+      </main>
+      <footer><a href="#contents">К оглавлению</a><span>08 / 08</span></footer>
+    </section>
+  </body>
+</html>

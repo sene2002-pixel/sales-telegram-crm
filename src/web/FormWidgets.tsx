@@ -93,7 +93,7 @@ export function ClientPicker({
               aria-pressed={value === c.id}
               onClick={() => onChange(c.id)}
             >
-              <ClientTypeBadge segment={c.segment} industry={c.industry} />
+              <ClientTypeBadge segment={c.segment} />
               <span>
                 <strong>{companyDisplayName(c.name, c.country)}</strong>
                 <small>{[labels[c.segment], c.city, c.industry].filter(Boolean).join(' · ')}</small>

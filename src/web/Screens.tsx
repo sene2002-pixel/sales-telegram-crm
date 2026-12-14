@@ -1012,7 +1012,7 @@ export function ProjectsScreen(props: Common & { onCreate: () => void; employeeI
                   return (
                     <details className="pico-project-member" key={member.companyId}>
                       <summary>
-                        <ClientTypeBadge segment={company?.segment} industry={company?.industry} />
+                        <ClientTypeBadge segment={company?.segment} />
                         <span>
                           <strong>
                             {companyDisplayName(company?.name, company?.country) ||

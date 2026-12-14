@@ -150,6 +150,9 @@ test('manager shares the public bot link without an invitation and can retry an 
   ]);
   expect(invitations).toEqual([]);
   expect(attempts).toBe(2);
+  await share.getByRole('textbox', { name: 'Коллега получит' }).fill(note);
+  await expect(copy).toBeVisible({ timeout: 800 });
+  await expect(share.getByRole('status')).toBeEmpty();
 
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -170,7 +173,10 @@ test('manager shares the public bot link without an invitation and can retry an 
   await expect(copy).toBeVisible();
   await copy.click();
   await expect(share.getByRole('button', { name: 'Сообщение скопировано' })).toBeFocused();
-  expect(await page.evaluate(() => (window as ShareTestWindow).clipboardTexts.length)).toBe(2);
+  expect(await page.evaluate(() => (window as ShareTestWindow).clipboardTexts)).toEqual([
+    `Я веду здесь задачи и клиентов. Возможно, вам тоже будет удобно\n\n${bot}`,
+    `${note}\n\n${bot}`,
+  ]);
   expect(attempts).toBe(2);
 });
 

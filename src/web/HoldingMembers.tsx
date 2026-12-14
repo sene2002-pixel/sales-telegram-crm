@@ -3,6 +3,7 @@ import { Company, divisionLabels, holdingAllocationSchema } from '../shared/cont
 import { companyDisplayName } from '../shared/company-display-name';
 import { api, ApiError, money } from './api';
 import { millionValue } from './FormWidgets';
+import { ClientTypeBadge } from './ClientTypeBadge';
 import './holding-members.css';
 
 type Target = {
@@ -79,6 +80,7 @@ export function HoldingMembers({
                 disabled={!onReveal}
                 onClick={() => onReveal?.(member.id)}
               >
+                <ClientTypeBadge segment={member.segment} />
                 {companyDisplayName(member.name)}
               </button>
               <span>{money(member.potential)}</span>

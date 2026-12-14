@@ -373,7 +373,7 @@ export function ClientRow({
         onDelete={canArchive ? async () => clientUndo.setArchived(c, refreshUndoDetail) : undefined}
       >
         <button className="pico-client-row" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <ClientTypeBadge large segment={c.segment} industry={c.industry} />
+          <ClientTypeBadge large segment={c.segment} />
           <span className="pico-client-copy">
             <strong className="pico-two-lines">{companyDisplayName(c.name, c.country)}</strong>
             <small className="pico-client-metadata">
