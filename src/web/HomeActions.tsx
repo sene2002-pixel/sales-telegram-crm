@@ -8,7 +8,7 @@ import { Icon } from './Icons';
 import './home-actions.css';
 
 const shareTitle = 'Поделиться';
-const shareDescription = 'Коллеги скажут вам спасибо';
+const shareDescription = 'Коллеги скажут вам\u00a0спасибо';
 const defaultMessage = 'Я веду здесь задачи и клиентов. Возможно, вам тоже будет удобно';
 const cardStep = 179;
 type HomeActionsProps = {
@@ -282,7 +282,11 @@ function ShareSheet({
             id="pico-share-message"
             aria-describedby="pico-share-hint"
             value={message}
-            onChange={(event) => onMessage(event.target.value)}
+            readOnly={busy}
+            onChange={(event) => {
+              setCopied(false);
+              onMessage(event.target.value);
+            }}
             rows={3}
           />
           <div className="pico-share-bot">
