@@ -5,7 +5,7 @@ import {
   normalizedInn,
   normalizedCity,
   normalizedSegment,
-  parsedMoney,
+  normalizedPhones,
   normalizedCompanyName,
   importedLegalForm,
 } from '../server/services/import-normalization';
@@ -33,6 +33,11 @@ test('money priority, median, separators, upper ranges and outliers are determin
 
 test('INN uses exact exponent expansion and checksum; cities and types avoid guesses', () => {
   assert.equal(normalizedInn('7.707083893e9'), '7707083893');
+  assert.equal(normalizedInn('7707083893.0'), '7707083893');
+  assert.equal(normalizedInn('7707083893,00'), '7707083893');
+  assert.equal(normalizedInn('7707083894.0'), undefined);
+  assert.equal(normalizedInn('770708389.3'), undefined);
+  assert.equal(normalizedInn('7707083893,01'), undefined);
   assert.equal(normalizedInn('770 708 3893'), '7707083893');
   assert.equal(normalizedInn('7707083894'), undefined);
   assert.equal(normalizedInn('7.707e9'), undefined);
@@ -69,6 +74,24 @@ test('generic table finds header, omits bad business values, preserves provenanc
   );
 });
 
+test('local phone numbers need a city or a preceding geographic code', () => {
+  for (const city of ['казань', 'г. КАЗАНЬ', 'Казань, Татарстан'])
+    assert.deepEqual(normalizedPhones('234-56-78, доб. 22', city), [
+      { phone: '+78432345678', extension: '22' },
+    ]);
+  for (const prefix of ['8 999 123-45-67', '8 (800) 123-45-67', '+375 29 123-45-67']) {
+    const pair = prefix + '; 234-56-78';
+    assert.deepEqual(normalizedPhones(pair), normalizedPhones(prefix));
+    assert.equal(normalizedPhones(pair, 'Казань')[1]?.phone, '+78432345678');
+  }
+  assert.deepEqual(normalizedPhones('234-56-78', 'constructor'), []);
+  assert.deepEqual(normalizedPhones('8 (3812) 12-34-56, 23-45-67, 45-67-89'), [
+    { phone: '+73812123456' },
+    { phone: '+73812234567' },
+    { phone: '+73812456789' },
+  ]);
+});
+
 test('structured contact phones normalize country prefix and preserve extension separately from number', async () => {
   const { parseBusinessContacts } = await import('../server/services/company-import-parser');
   const contact = parseBusinessContacts(
@@ -78,6 +101,77 @@ test('structured contact phones normalize country prefix and preserve extension 
   assert.equal(contact.phone, '+79991234567');
   assert.equal(contact.role, 'Инженер');
   assert.equal(contact.extension, '42');
+});
+
+test('company city takes precedence over an embedded city and unrelated project geography', () => {
+  const rows = parseCompanyTable(
+    [
+      ['Компания', 'Город', 'ФИО', 'Телефон'],
+      ['Спектр (Казань)', '', 'Анна', '234-56-78'],
+      ['Искра (Москва)', 'Казань', 'Иван', '234-56-78'],
+    ],
+    'CSV',
+    assertImportPrivacy,
+  );
+  assert.deepEqual(
+    rows.map((r) => r.contacts?.[0]?.phone),
+    ['+78432345678', '+78432345678'],
+  );
+  const projects = parseCompanyTable(
+    [
+      ['Компания', 'Проект', 'Город проекта', 'Заказчик', 'Город заказчика', 'ФИО', 'Телефон'],
+      ['Спектр (Казань)', 'Цех', 'Москва', 'Завод', 'Москва', 'Иван', '234-56-78'],
+      ['Без города', 'Склад', 'Москва', 'Завод', 'Москва', 'Анна', '234-56-78'],
+    ],
+    'CSV',
+    assertImportPrivacy,
+  );
+  assert.equal(
+    projects.find((r) => r.data.name === 'Спектр')?.contacts?.[0]?.phone,
+    '+78432345678',
+  );
+  assert.equal(projects.find((r) => r.data.name === 'Без города')?.contacts?.[0]?.phone, '');
+});
+
+test('continuations, projects and the Pico template use the company city for local phones', async () => {
+  const rows = parseCompanyTable(
+    [
+      ['Компания', 'Город', 'ФИО', 'Телефон', 'Контакты'],
+      ['Спектр', 'г. КАЗАНЬ', '', '', ''],
+      ['', '', 'Иван', '234-56-78, вн. 12', ''],
+      ['', '', '', '', 'Анна, ГИП, 234-56-78, #34, anna@example.test'],
+    ],
+    'CSV',
+    assertImportPrivacy,
+  );
+  assert.deepEqual(
+    rows[0]!.contacts?.map((c) => [c.name, c.phone, c.extension, c.email]),
+    [
+      ['Иван', '+78432345678', '12', ''],
+      ['Анна', '+78432345678', '34', 'anna@example.test'],
+    ],
+  );
+  const projects = parseCompanyTable(
+    [
+      ['Компания', 'Город', 'Проект', 'Город проекта', 'ФИО', 'Телефон'],
+      ['Спектр', 'Казань', 'Цех', 'Москва', 'Иван', '234-56-78'],
+    ],
+    'CSV',
+    assertImportPrivacy,
+  );
+  assert.equal(projects[0]?.contacts?.[0]?.phone, '+78432345678');
+  const { picoTemplate, syntheticClient } = await import('./helpers/import-fixtures');
+  const { parseCompanyImport } = await import('../server/services/company-import-parser');
+  const client = syntheticClient();
+  client[2] = 'курган';
+  client[14] = 'Пётр, инженер, 55-12-44, ext 7, ';
+  const [company] = await parseCompanyImport(
+    picoTemplate({ clients: [client] }),
+    'xlsx',
+    assertImportPrivacy,
+  );
+  assert.equal(company?.contacts?.[0]?.phone, '+73522551244');
+  assert.equal(company?.contacts?.[0]?.extension, '7');
 });
 
 test('canonical template preserves valid client fields despite bad INN/money and unresolved project', async () => {

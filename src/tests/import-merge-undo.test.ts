@@ -182,6 +182,31 @@ test('import explicit decisions, safe merge, privacy and conditional 24-hour und
       await assert.rejects(service.undo(a, z.id, expired.version!));
     },
   );
+  await t.test('contacts on different extensions stay separate on merge and reimport', async () => {
+    for (const reverse of [false, true]) {
+      const company = reverse ? 'Деловая связь' : 'Тестовая линия';
+      const header = 'Компания;Город;ФИО;Телефон;Должность';
+      const anna = company + ';Казань;Анна;234-56-78, доб. 21;';
+      const ivan = company + ';Казань;Иван;234-56-78, доб. 22;';
+      const first = await prepare([header, ...(reverse ? [ivan, anna] : [anna, ivan])].join('\n'));
+      assert.equal(first.rows.length, 1);
+      const saved = await service.confirm(a, first.id, first.version);
+      const companyId = saved.created[0]!;
+      assert.equal((await crm.detail(a, companyId)).records.length, 2);
+      const second = await prepare(header + '\n' + company + ';Казань;Иван;234-56-78;Инженер');
+      assert.match(second.messages.join('\n'), /Дополнить контакт: Иван/);
+      const selected = await service.decide(a, second.id, second.version, 0, 'u');
+      await service.confirm(a, second.id, selected.version);
+      const records = (await crm.detail(a, companyId)).records;
+      assert.deepEqual(
+        records.map(({ data }) => [data.extension, data.name, data.phone, data.role]).sort(),
+        [
+          ['21', 'Анна', '+78432345678', ''],
+          ['22', 'Иван', '+78432345678', 'Инженер'],
+        ],
+      );
+    }
+  });
   await t.test('stale preview records reject selected merge before any writes', async () => {
     const old = await crm.create(a, { name: 'Версионный', city: 'Томск' });
     const contact = await crm.createRecord(a, old.id, 'contact', { name: 'До' });

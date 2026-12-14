@@ -23,6 +23,8 @@ import {
   normalizedSegment,
   normalizedMoneyColumn,
   normalizedPhones,
+  contactComma,
+  phoneExtension,
   normalizedImportDate,
 } from './import-normalization';
 import {
@@ -404,6 +406,27 @@ function tableStarts(rows: string[][]): number[] {
   return starts;
 }
 
+function tableContacts(headers: string[], privacy: ImportPrivacyGuard) {
+  const col = (pattern: RegExp) => headers.findIndex((h) => pattern.test(h.trim()));
+  const combined = col(/^контакты?$/iu);
+  const fields = [
+    /^(?:фио|контакт фио|имя контакта|контактное лицо)$/iu,
+    /^(?:должность|позиция контакта)$/iu,
+    /^(?:телефон|телефоны|phone|тел\.)$/iu,
+    /^(?:e-?mail|email|почта|электронная почта)$/iu,
+  ].map(col);
+  const contactColumns = new Set([combined, ...fields].filter((i) => i >= 0));
+  function readContacts(row: string[], city: string) {
+    const contacts = combined >= 0 ? parseBusinessContacts(row[combined] || '', privacy, city) : [];
+    if (row[fields[0]!]?.trim())
+      contacts.push(
+        ...parseBusinessContacts(fields.map((i) => row[i] || '').join(','), privacy, city),
+      );
+    return contacts;
+  }
+  return { contactColumns, readContacts };
+}
+
 function parseProjectTable(
   headers: string[],
   rows: string[][],
@@ -441,14 +464,7 @@ function parseProjectTable(
         ]
       : [];
   });
-  const contactFields = [
-    /^(?:фио|контакт фио|имя контакта|контактное лицо)$/iu,
-    /^(?:должность|позиция контакта)$/iu,
-    /^(?:телефон|телефоны|phone|тел\.)$/iu,
-    /^(?:e-?mail|email|почта|электронная почта)$/iu,
-  ].map((pattern) => col(pattern));
-  const combinedContact = col(/^контакты?$/iu);
-  const contactColumns = new Set([...contactFields, combinedContact].filter((i) => i >= 0));
+  const { contactColumns, readContacts } = tableContacts(headers, privacy);
   const countryCol = col(/^(?:страна|страна компании)$/iu),
     regionCol = col(/^(?:регион|регион компании)$/iu);
   const customerCityCol = col(/^город заказчика$/iu),
@@ -494,12 +510,6 @@ function parseProjectTable(
         requireCondition(!/^\s*[=+@]/.test(value), 400, 'Формулы запрещены');
       }
     });
-    const contacts =
-      combinedContact >= 0 ? parseBusinessContacts(row[combinedContact] || '', privacy) : [];
-    if (contactFields[0]! >= 0 && row[contactFields[0]!]?.trim())
-      contacts.push(
-        ...parseBusinessContacts(contactFields.map((i) => row[i] || '').join(','), privacy),
-      );
     requireCondition(
       row.every((v) => v.length <= companyImportLimits.cell) &&
         row.length <= companyImportLimits.columns,
@@ -507,7 +517,10 @@ function parseProjectTable(
       'Таблица превышает лимит колонок или размера ячейки',
     );
     const customerName = (row[customerCol] || '').trim();
-    const ownerName = (row[ownerCol] || '').trim() || customerName;
+    const explicitOwner = row[ownerCol]?.trim();
+    const ownerName = explicitOwner || customerName;
+    const ownerCity =
+      row[cityCol]?.trim() || (explicitOwner ? '' : row[customerCityCol]?.trim() || '');
     requireCondition(
       Boolean(ownerName),
       400,
@@ -525,6 +538,7 @@ function parseProjectTable(
       notes.push(
         `Заказчик из источника: ${customerName}${row[customerCountryCol]?.trim() ? `; страна: ${row[customerCountryCol]!.trim()}` : ''}`,
       );
+    const contacts = readContacts(row, ownerCity || extractCompanyNameCell(ownerName).city || '');
     const incompleteContact =
       contacts.length === 0 && [...contactColumns].some((i) => row[i]?.trim());
     if (incompleteContact)
@@ -611,22 +625,19 @@ function parseProjectTable(
     ): ImportedCompany => {
       const city =
         geography === 'owner'
-          ? row[cityCol] ||
-            (!(ownerCol >= 0 && row[ownerCol]?.trim()) ? row[customerCityCol] || '' : '')
+          ? ownerCity
           : geography === 'customer'
             ? row[customerCityCol] || ''
             : '';
       const country =
         geography === 'owner'
-          ? row[countryCol] ||
-            (!(ownerCol >= 0 && row[ownerCol]?.trim()) ? row[customerCountryCol] || '' : '')
+          ? row[countryCol] || (explicitOwner ? '' : row[customerCountryCol] || '')
           : geography === 'customer'
             ? row[customerCountryCol] || ''
             : '';
       const region =
         geography === 'owner'
-          ? row[regionCol] ||
-            (!(ownerCol >= 0 && row[ownerCol]?.trim()) ? row[customerRegionCol] || '' : '')
+          ? row[regionCol] || (explicitOwner ? '' : row[customerRegionCol] || '')
           : geography === 'customer'
             ? row[customerRegionCol] || ''
             : '';
@@ -686,8 +697,8 @@ function parseProjectTable(
     };
     const owner = makeCompany(
       ownerName,
-      ownerCol >= 0 && row[ownerCol]?.trim() ? row[innCol] || '' : row[customerInnCol] || '',
-      ownerCol >= 0 && row[ownerCol]?.trim() ? row[segmentCol] || '' : 'Конечный заказчик',
+      explicitOwner ? row[innCol] || '' : row[customerInnCol] || '',
+      explicitOwner ? row[segmentCol] || '' : 'Конечный заказчик',
       'owner',
     );
     const customerInn = normalizedInn(row[customerInnCol] || '');
@@ -862,22 +873,8 @@ export function parseCompanyTable(
       const segmentCol = header.findIndex((h) => aliases[normalize(h)] === 'segment');
       const contextCol = segmentCol >= 0 ? segmentCol : header.length;
       const data: string[][] = [];
-      const extraContacts = new Map<number, ReturnType<typeof contactSchema.parse>[]>();
-      const contactIndexes = header.flatMap((h, i) =>
-        /^(?:контакты?|фио|контакт фио|контактное лицо|имя контакта|должность|позиция контакта|телефон(?:ы)?|phone|тел\.|e-?mail|почта|электронная почта)$/iu.test(
-          h.trim(),
-        )
-          ? [i]
-          : [],
-      );
-      const combinedContact = header.findIndex((h) => /^контакты?$/iu.test(h.trim()));
-      const contactFields = [
-        /^(?:фио|контакт фио|имя контакта|контактное лицо)$/iu,
-        /^(?:должность|позиция контакта)$/iu,
-        /^(?:телефон|телефоны|phone|тел\.)$/iu,
-        /^(?:e-?mail|email|почта|электронная почта)$/iu,
-      ].map((pattern) => header.findIndex((h) => pattern.test(h.trim())));
-
+      const continuationRows = new Map<number, string[][]>();
+      const { contactColumns, readContacts } = tableContacts(header, privacy);
       const dataSourceRows: number[] = [];
       for (const [offset, original] of region.slice(start + 1, end).entries()) {
         const row = original.slice(),
@@ -896,22 +893,13 @@ export function parseCompanyTable(
           // Unrelated data without an identity must never be assigned by guesswork.
           if (
             data.length &&
-            contactIndexes.length &&
-            row.every((v, i) => !v.trim() || contactIndexes.includes(i))
+            contactColumns.size &&
+            row.every((v, i) => !v.trim() || contactColumns.has(i))
           ) {
-            const contacts =
-              combinedContact >= 0
-                ? parseBusinessContacts(row[combinedContact] || '', privacy)
-                : [];
-            if (contactFields[0]! >= 0 && (row[contactFields[0]!] || '').trim())
-              contacts.push(
-                ...parseBusinessContacts(contactFields.map((i) => row[i] || '').join(','), privacy),
-              );
-            if (contacts.length)
-              extraContacts.set(data.length - 1, [
-                ...(extraContacts.get(data.length - 1) || []),
-                ...contacts,
-              ]);
+            const index = data.length - 1;
+            const extraRows = continuationRows.get(index) || [];
+            extraRows.push(row);
+            continuationRows.set(index, extraRows);
           }
           continue;
         }
@@ -929,8 +917,10 @@ export function parseCompanyTable(
         choose,
       );
       parsed.forEach((record, index) => {
-        if (extraContacts.has(index))
-          record.contacts = [...(record.contacts || []), ...extraContacts.get(index)!];
+        for (const row of continuationRows.get(index) || []) {
+          const contacts = readContacts(row, record.data.city || '');
+          if (contacts.length) (record.contacts ??= []).push(...contacts);
+        }
         record.source = record.source.replace(/строка \d+$/, `строка ${dataSourceRows[index]}`);
         retainOriginal(record, dataSourceRows[index]!);
       });
@@ -990,15 +980,7 @@ function parseSingleCompanyTable(
     'Таблица должна содержать до 100 компаний',
   );
   const originalHeaders = rows[0]!;
-  const contactColumn = originalHeaders.findIndex((h) => /^(?:контакты|контакт)$/iu.test(h.trim()));
-  const fieldColumn = (pattern: RegExp) => originalHeaders.findIndex((h) => pattern.test(h.trim()));
-  const personCol = fieldColumn(/^(?:фио|контакт фио|имя контакта|контактное лицо)$/iu);
-  const roleCol = fieldColumn(/^(?:должность|позиция контакта)$/iu);
-  const phoneCol = fieldColumn(/^(?:телефон|телефоны|phone|тел\.)$/iu);
-  const emailCol = fieldColumn(/^(?:e-?mail|email|почта|электронная почта)$/iu);
-  const contactColumns = new Set(
-    [contactColumn, personCol, roleCol, phoneCol, emailCol].filter((i) => i >= 0),
-  );
+  const { contactColumns, readContacts } = tableContacts(originalHeaders, privacy);
   const originalRows = rows;
   const safeRows = rows.map((row) =>
     row.map((value, col) => (contactColumns.has(col) ? '' : value)),
@@ -1043,24 +1025,6 @@ function parseSingleCompanyTable(
       return field;
     return candidate;
   });
-  const cityCol = mapped.indexOf('city');
-  const contactRows = originalRows.slice(1).map((row) => {
-    const value = row[cityCol]?.trim() || '';
-    const city = !inferred[cityCol] || matchesColumnField('city', value) ? value : '';
-    const contacts =
-      contactColumn >= 0 ? parseBusinessContacts(row[contactColumn] || '', privacy, city) : [];
-    if (personCol >= 0 && row[personCol]?.trim())
-      contacts.push(
-        ...parseBusinessContacts(
-          [row[personCol] || '', row[roleCol] || '', row[phoneCol] || '', row[emailCol] || ''].join(
-            ',',
-          ),
-          privacy,
-          city,
-        ),
-      );
-    return contacts;
-  });
   requireCondition(mapped.includes('name'), 400, 'Нужна колонка «Название компании»');
   requireCondition(
     new Set(mapped.filter(Boolean)).size === mapped.filter(Boolean).length,
@@ -1101,7 +1065,6 @@ function parseSingleCompanyTable(
   }
   for (let index = 1; index < rows.length; index++) {
     const row = rows[index]!;
-    if (!row.some((v) => v.trim()) && !contactRows[index - 1]?.length) continue;
     const data: any = {};
     const rowWarnings: string[] = [],
       rangeNotes: string[] = [...contactColumns].flatMap((col) =>
@@ -1162,6 +1125,8 @@ function parseSingleCompanyTable(
         if (region.length) data.region = region.join(', ');
       } else data[field] = value;
     });
+    const contacts = readContacts(originalRows[index]!, data.city || '');
+    if (!row.some((v) => v.trim()) && !contacts.length) continue;
     const additional = header.flatMap((h, col) =>
       !mapped[col] &&
       /(?:комментар|примечан|заметк|действи|вопрос|следующий шаг|менеджер|моп|якорн)/iu.test(h) &&
@@ -1248,7 +1213,7 @@ function parseSingleCompanyTable(
           ? [`Не импортированы колонки: ${unknown.length} (${unknown.join(', ').slice(0, 400)})`]
           : []),
       ],
-      ...(contactRows[index - 1]?.length ? { contacts: contactRows[index - 1] } : {}),
+      ...(contacts.length ? { contacts } : {}),
     });
   }
   requireCondition(result.length, 400, 'В таблице нет компаний');
@@ -2069,7 +2034,7 @@ export function parseBusinessContacts(value: string, privacy: ImportPrivacyGuard
   requireCondition(lines.length <= 10, 400, 'До 10 контактов на компанию');
   const result: ReturnType<typeof contactSchema.parse>[] = [];
   for (const line of lines) {
-    const fields = line.split(',').map((v) => v.trim());
+    const fields = line.split(contactComma).map((v) => v.trim());
     const structured = fields.length === 4;
     let name = structured ? fields[0]! : '',
       role = structured ? fields[1]! : '';
@@ -2081,7 +2046,7 @@ export function parseBusinessContacts(value: string, privacy: ImportPrivacyGuard
     if (!structured) {
       const residual = line
         .replace(/[A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+/gi, '')
-        .replace(/(?:доб(?:авочный)?\.?|ext\.?|#)\s*\d{1,20}/giu, '')
+        .replace(phoneExtension, '')
         .replace(/\+?\d[\d\s()./–—-]{5,}\d/g, '')
         .replace(/\b(?:тел(?:ефон)?|e-?mail|почта|фио|контакт)\.?\s*:/giu, '');
       const fragments = residual
@@ -2353,7 +2318,7 @@ function parsePicoTemplate(
           ? !mapped.data.notes
           : true,
     );
-    mapped.contacts = parseBusinessContacts(v[14]!, privacy);
+    mapped.contacts = parseBusinessContacts(v[14]!, privacy, mapped.data.city || '');
     mapped.data.notes = [mapped.data.notes || '', ...safeContactInstructions(v[14] || '', privacy)]
       .filter(Boolean)
       .join('\n');

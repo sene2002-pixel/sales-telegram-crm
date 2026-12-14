@@ -61,11 +61,11 @@ export function normalizedCompanyName(name: string): string {
 }
 export function normalizedInn(value: string): string | undefined {
   let text = value.trim();
-  const match = text.match(/^(\d+)(?:[.,](\d+))?[eE]([+-]?\d+)$/);
+  const match = text.match(/^(\d+)(?:[.,](\d+))?(?:[eE]([+-]?\d+))?$/);
   if (match) {
     const fraction = match[2] || '',
       digits = match[1]! + fraction;
-    const exponent = Number(match[3]),
+    const exponent = Number(match[3] ?? 0),
       point = match[1]!.length + exponent;
     if (
       !Number.isInteger(exponent) ||
@@ -84,6 +84,19 @@ export function normalizedInn(value: string): string | undefined {
   if (text.length === 9 || text.length === 11) text = '0' + text;
   return validInn(text) ? text : undefined;
 }
+const cityAliases = new Map([
+  ['спб', 'Санкт-Петербург'],
+  ['нновгород', 'Нижний Новгород'],
+  ['нурсултан', 'Астана'],
+  ['алмата', 'Алматы'],
+  ['питер', 'Санкт-Петербург'],
+  ['санктпетербург', 'Санкт-Петербург'],
+  ['мск', 'Москва'],
+  ['екб', 'Екатеринбург'],
+  ['ебург', 'Екатеринбург'],
+  ['нн', 'Нижний Новгород'],
+  ['нск', 'Новосибирск'],
+]);
 export function normalizedCity(value: string): string {
   const text = value
     .trim()
@@ -96,23 +109,7 @@ export function normalizedCity(value: string): string {
   )
     return '';
   const key = text.toLowerCase().replace(/[.\s-]/g, '');
-  return (
-    (
-      {
-        спб: 'Санкт-Петербург',
-        нновгород: 'Нижний Новгород',
-        нурсултан: 'Астана',
-        алмата: 'Алматы',
-        питер: 'Санкт-Петербург',
-        санктпетербург: 'Санкт-Петербург',
-        мск: 'Москва',
-        екб: 'Екатеринбург',
-        ебург: 'Екатеринбург',
-        нн: 'Нижний Новгород',
-        нск: 'Новосибирск',
-      } as Record<string, string>
-    )[key] || text
-  );
+  return cityAliases.get(key) || text;
 }
 export function normalizedSegment(value: string): string | undefined {
   const key = value
@@ -336,25 +333,33 @@ export interface NormalizedPhone {
   extension?: string;
   free?: boolean;
 }
+const cityCodes = new Map([
+  ['екатеринбург', '343'],
+  ['курган', '3522'],
+  ['казань', '843'],
+  ['москва', '495'],
+  ['санкт-петербург', '812'],
+]);
+const knownCodes = [...cityCodes.values()];
+// A comma before an extension belongs to the phone in both tables and free-form contact lines.
+const extensionPrefix = '(?:доб(?:авочный)?\\.?|вн\\.?|ext\\.?|#)\\s*';
+export const contactComma = new RegExp(',(?!\\s*' + extensionPrefix + '\\d)', 'iu');
+export const phoneExtension = new RegExp(extensionPrefix + '(\\d{1,20})', 'giu');
+const trailingExtension = new RegExp(phoneExtension.source + '\\s*$', 'iu');
 export function normalizedPhones(value: string, city = ''): NormalizedPhone[] {
-  const codes: Record<string, string> = {
-    Екатеринбург: '343',
-    Курган: '3522',
-    Казань: '843',
-    Москва: '495',
-    'Санкт-Петербург': '812',
-  };
+  const cityCode = cityCodes.get(normalizedCity(city.split(',')[0]!).toLowerCase());
   const result: NormalizedPhone[] = [];
-  let inherited = '';
-  const pieces = value.split(/[;,|/\n]+|\s+и\s+/iu);
+  let inherited: string | undefined;
+  const pieces = value.split(contactComma).flatMap((piece) => piece.split(/[;|/\n]+|\s+и\s+/iu));
   for (const part of pieces) {
     if (/(?:инн|сч[её]т|сч№|договор)/iu.test(part)) continue;
-    const extension = part.match(/(?:доб(?:авочный)?\.?|вн\.?|ext\.?|#)\s*(\d{1,20})\s*$/iu)?.[1];
-    const body = part.replace(/(?:доб(?:авочный)?\.?|вн\.?|ext\.?|#)\s*\d{1,20}\s*$/iu, '');
+    const suffix = part.match(trailingExtension);
+    const extension = suffix?.[1];
+    const body = suffix ? part.slice(0, suffix.index) : part;
     const groups = body.match(/\+?\d[\d\s().-]{4,}\d/g) || [];
     for (const group of groups) {
       let digits = group.replace(/\D/g, '');
-      let international = group.trim().startsWith('+') && !digits.startsWith('7');
+      const international = group.trim().startsWith('+') && !digits.startsWith('7');
       if (!international && digits.length > 11) {
         const mobile = digits.match(/[78]9\d{9}/);
         if (!mobile) continue;
@@ -362,18 +367,22 @@ export function normalizedPhones(value: string, city = ''): NormalizedPhone[] {
       }
       if (international) {
         if (digits.length < 8 || digits.length > 15) continue;
+        inherited = undefined;
       } else {
         if (digits.length === 11 && /^[78]/.test(digits)) digits = digits.slice(1);
         if (digits.length < 10) {
-          const code = inherited || codes[normalizedCity(city)];
-          if (code && code.length + digits.length === 10) digits = code + digits;
+          const code = inherited || cityCode;
+          if (!code || code.length + digits.length !== 10) continue;
+          digits = code + digits;
+        } else {
+          if (digits.length !== 10 || !/^[3-9]/.test(digits)) continue;
+          // Never derive an area code from a mobile, 8 800 or a foreign number.
+          const explicitCode = group.match(/(?:^|\()([34]\d{2,4}|8[1-7]\d{1,3})\)/)?.[1];
+          inherited =
+            explicitCode && digits.startsWith(explicitCode)
+              ? explicitCode
+              : knownCodes.find((code) => digits.startsWith(code));
         }
-        if (digits.length !== 10 || !/^[3-9]/.test(digits)) continue;
-        const explicitCode = group.match(/\((\d{3,5})\)/)?.[1];
-        inherited =
-          explicitCode ||
-          codes[normalizedCity(city)] ||
-          (digits.startsWith('3522') ? '3522' : digits.slice(0, 3));
         digits = '7' + digits;
       }
       const phone = '+' + digits;
