@@ -14,6 +14,7 @@ import { api, ApiError, download, money } from './api';
 import { CompanyForm, Field, Modal, RecordForm } from './forms';
 import { LetterForm } from './LetterForm';
 import { CompanySales } from './SalesCard';
+import { ClientTypeBadge } from './ClientTypeBadge';
 import { FileUpload } from './FileUpload';
 import { useTaskActions } from './TaskActions';
 import {
@@ -198,7 +199,10 @@ export function CompanyDetail({
 
         <div className="chips">
           <span>{c.city || 'Город не указан'}</span>
-          <span>{labels[c.segment]}</span>
+          <span className="company-detail-type">
+            <ClientTypeBadge segment={c.segment} />
+            {labels[c.segment]}
+          </span>
           <span>{labels[c.stage]}</span>
           {c.archived && <span>Архив</span>}
         </div>
