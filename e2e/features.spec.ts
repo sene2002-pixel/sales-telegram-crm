@@ -52,6 +52,11 @@ for (const [role, team, access] of [
     await action(page, 'Права и помощь');
     const guide = page.getByRole('dialog', { name: 'Права и помощь' });
     await expect(guide).toContainText(`Ваша роль: ${role}`);
+    await expect(guide).toContainText('Менеджер делится обычной ссылкой на бота');
+    await expect(guide).toContainText('24 часа для одного нового менеджера');
+    await expect(guide).toContainText('фото одной визитки без команды');
+    await expect(guide).toContainText('подтвердите каждое действие прямо в чате');
+    await expect(guide).toContainText('Подготовить черновик');
     await expect(
       guide.getByRole('heading', { name: 'Администратор: как добавить сотрудника' }),
     ).toBeVisible();
