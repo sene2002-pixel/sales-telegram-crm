@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createApp } from '../server/http/app';
 import { Pool } from 'pg';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -45,6 +45,42 @@ test('split runtime role retains audit read and append privileges after migratio
   await db.query('GRANT UPDATE, DELETE, TRUNCATE ON audit TO crm_runtime');
   await db.migrate();
   assert.deepEqual(await privileges(), expected);
+
+  await db.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
+  await db.query('CREATE ROLE pico_app LOGIN IN ROLE crm_runtime');
+  const sql = await readFile('scripts/check-postgres-runtime.sql', 'utf8');
+  const check = () =>
+    db.transaction(async (tx) => {
+      await tx.query('SET LOCAL ROLE pico_app');
+      const [result] = await tx.query<Record<string, boolean>>(sql);
+      assert.ok(result);
+      return result;
+    });
+  assert.equal((await check()).audit_read_append, false);
+  await db.query('GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO crm_runtime');
+  assert.deepEqual(await check(), {
+    inherits_runtime: true,
+    no_elevated_roles: true,
+    no_ddl_or_ownership: true,
+    migrations_private: true,
+    audit_read_append: true,
+    audit_protected: true,
+  });
+
+  await db.query('CREATE ROLE inherited_access');
+  await db.query('GRANT UPDATE (details) ON audit TO inherited_access');
+  await db.query('GRANT inherited_access TO pico_app WITH SET FALSE');
+  await db.query('GRANT SELECT ON schema_migrations TO PUBLIC');
+  const broad = await check();
+  assert.equal(broad.audit_protected, false);
+  assert.equal(broad.migrations_private, false);
+
+  await db.query('CREATE ROLE maintenance CREATEROLE');
+  await db.query('ALTER TABLE companies OWNER TO maintenance');
+  await db.query('GRANT maintenance TO pico_app WITH INHERIT FALSE, SET TRUE');
+  const elevated = await check();
+  assert.equal(elevated.no_elevated_roles, false);
+  assert.equal(elevated.no_ddl_or_ownership, false);
 });
 
 test('current user controls and shared AI admission use committed database state', async (t) => {

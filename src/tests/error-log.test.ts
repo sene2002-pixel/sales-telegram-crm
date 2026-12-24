@@ -41,12 +41,13 @@ test('error log migration, HTTP errors, privacy and three-month retention', asyn
     const retained = await db.query('SELECT event FROM error_logs');
     assert.ok(!retained.some((r) => r.event === 'test.external'));
     assert.ok(retained.some((r) => r.event === 'test.ai'));
-    const messageId = randomUUID();
-    await db.query('INSERT INTO outbox(id,chat_id,payload) VALUES($1,$2,$3)', [
-      messageId,
-      '123',
-      '{}',
+    const recipient = { id: randomUUID(), telegramId: '123' };
+    await db.query("INSERT INTO users(id,telegram_id,name,role) VALUES($1,$2,'Test','manager')", [
+      recipient.id,
+      recipient.telegramId,
     ]);
+    await services.reports.notify(db, recipient, { text: 'Test' });
+    const [{ id: messageId }] = await db.query('SELECT id FROM outbox');
     const worker = new ReportWorker(
       db,
       services.reports,

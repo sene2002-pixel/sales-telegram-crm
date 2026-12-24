@@ -196,7 +196,12 @@ export class ReportService {
       return mapReport(existing);
     });
   }
-  async notify(tx: Sql, chatId: string, payload: unknown, taskKey?: string) {
+  async notify(
+    tx: Sql,
+    recipient: Pick<Actor, 'id' | 'telegramId'>,
+    payload: unknown,
+    taskKey?: string,
+  ) {
     const id = randomUUID();
     const processingKey = this.processing.key;
     const generation = processingKey ? await this.processing.finish(tx, processingKey) : null;
@@ -204,10 +209,10 @@ export class ReportService {
       'INSERT INTO outbox(id,chat_id,payload,trace_id,actor_id,processing_key,processing_generation) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [
         id,
-        chatId,
+        recipient.telegramId,
         JSON.stringify(payload),
         this.diagnostics?.context?.traceId || null,
-        this.diagnostics?.context?.actorId || null,
+        recipient.id,
         processingKey || null,
         generation || null,
       ],
@@ -468,9 +473,13 @@ export class ReportService {
         [JSON.stringify(input.draft), JSON.stringify(result), id],
       );
       if (r.chat_id)
-        await this.notify(tx, r.chat_id, {
-          text: 'Отчёт сохранён. Компании и задачи доступны в CRM.',
-        });
+        await this.notify(
+          tx,
+          { id: author.id, telegramId: r.chat_id },
+          {
+            text: 'Отчёт сохранён. Компании и задачи доступны в CRM.',
+          },
+        );
       return { id, status: 'saved', result };
     });
   }

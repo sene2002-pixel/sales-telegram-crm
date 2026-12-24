@@ -104,14 +104,18 @@ export class ReportWorker {
           );
           if (r.chat_id)
             await this.reports.processing.run(r.source_key, () =>
-              this.reports.notify(tx, r.chat_id, {
-                text:
-                  r.purpose === 'dialogue'
-                    ? 'Не удалось разобрать запрос. Ничего не выполнено. Повторите.'
-                    : r.purpose === 'contact'
-                      ? 'Контакт не создан. Повторите команду.'
-                      : 'Отчёт не обработан. Повторите в CRM.',
-              }),
+              this.reports.notify(
+                tx,
+                { id: r.author_id, telegramId: r.chat_id },
+                {
+                  text:
+                    r.purpose === 'dialogue'
+                      ? 'Не удалось разобрать запрос. Ничего не выполнено. Повторите.'
+                      : r.purpose === 'contact'
+                        ? 'Контакт не создан. Повторите команду.'
+                        : 'Отчёт не обработан. Повторите в CRM.',
+                },
+              ),
             );
         };
         if (this.diagnostics)
@@ -141,6 +145,7 @@ export class ReportWorker {
       return { ...r, attempts: r.attempts + 1 };
     });
     if (!report) return false;
+    const recipient = { id: report.author_id, telegramId: report.chat_id };
     const process = async () => {
       let contact = report.purpose === 'contact';
       await this.diagnostics?.record('report.claimed', {
@@ -188,7 +193,7 @@ export class ReportWorker {
               kind,
               report.source_key,
             );
-            if (report.chat_id) await this.reports.notify(tx, report.chat_id, { text });
+            if (report.chat_id) await this.reports.notify(tx, recipient, { text });
             await this.diagnostics?.record(
               'security.request_blocked',
               {
@@ -264,7 +269,7 @@ export class ReportWorker {
               [report.id, token],
             );
             if (rows.length && report.chat_id)
-              await this.reports.notify(tx, report.chat_id, { text: unknownCommand });
+              await this.reports.notify(tx, recipient, { text: unknownCommand });
           });
           return true;
         }
@@ -291,7 +296,7 @@ export class ReportWorker {
           );
           if (rows.length && report.chat_id) {
             const summary = await this.reports.feedback(actor, draft, tx);
-            await this.reports.notify(tx, report.chat_id, {
+            await this.reports.notify(tx, recipient, {
               text: `Проверьте черновик:\n\n${summary.slice(0, 2900)}${draft.warnings.length ? '\n\n⚠ ' + draft.warnings.join('; ').slice(0, 500) : ''}`,
               reply_markup: {
                 inline_keyboard: [
@@ -359,7 +364,7 @@ export class ReportWorker {
               { attempt: report.attempts },
             );
           if (rows.length && failed && report.chat_id)
-            await this.reports.notify(tx, report.chat_id, {
+            await this.reports.notify(tx, recipient, {
               text: contact
                 ? `Контакт не создан: ${message}`
                 : report.purpose === 'dialogue'
@@ -417,6 +422,11 @@ export class ReportWorker {
           tx,
         );
         try {
+          // The private chat can be reassigned to a new CRM account. Never infer an old recipient.
+          const [authorized] = await tx.query(
+            'SELECT id FROM users WHERE id=$1 AND telegram_id=$2 AND active FOR SHARE',
+            [message.actor_id, message.chat_id],
+          );
           const current =
             !message.processing_key ||
             (await this.reports.processing.clear(
@@ -427,10 +437,6 @@ export class ReportWorker {
             ));
           cleaning = false;
           // A manual retry supersedes a queued failure notification from the prior attempt.
-          const authorized =
-            !message.actor_id ||
-            (await tx.query('SELECT id FROM users WHERE id=$1 AND active', [message.actor_id]))
-              .length > 0;
           if (current && authorized) {
             const id = await this.telegram.send(message.chat_id, message.payload);
             await this.reports.messages.remember(tx, message.chat_id, id, message.task_keys);

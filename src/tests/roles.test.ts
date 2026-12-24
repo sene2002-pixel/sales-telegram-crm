@@ -924,6 +924,7 @@ for (const role of roles) {
       r = await review(other),
       allowed = role !== 'manager',
       body = draft();
+    await db.query('UPDATE reports SET chat_id=$1 WHERE id=$2', [other.telegramId, r.id]);
     const list = await api(actor, 'get', '/reports').expect(200);
     assert.equal(
       list.body.some((x: any) => x.id === r.id),
@@ -939,6 +940,9 @@ for (const role of roles) {
       companyIds: [foreign.id],
     }).expect(allowed ? 201 : 404);
     if (allowed) {
+      assert.deepEqual(await db.query('SELECT actor_id,chat_id FROM outbox'), [
+        { actor_id: other.id, chat_id: other.telegramId },
+      ]);
       const detail = await api(actor, 'get', `/companies/${foreign.id}`).expect(200);
       assert.equal(
         detail.body.records.find((x: any) => x.id === saved.body.result[0].activityId).authorId,
@@ -1444,8 +1448,88 @@ test('[QUEUE-01] transient failure retries with delay; success preserves transcr
   assert.equal(result.transcript, 'Текст');
   assert.deepEqual(result.draft.warnings, draft().warnings);
 });
+test('outbox binds recipients without diagnostics and rechecks them on retry', async () => {
+  const sent: string[] = [];
+  const worker = new ReportWorker(
+    db,
+    s.reports,
+    { transcribe: async () => '' },
+    { extract: async () => draft() },
+    {
+      send: async (_chat, payload) => {
+        sent.push(payload.text);
+        if (payload.text === 'retry') throw new Error('Offline');
+      },
+      download: async () => new Uint8Array(),
+    },
+    config,
+  );
+  const recipient = actors.manager;
+  await s.reports.notify(db, recipient, { text: 'retry' });
+  await worker.deliverOne();
+  await db.query('UPDATE outbox SET available_at=now()');
+  await db.query('UPDATE users SET active=false WHERE id=$1', [recipient.id]);
+  await worker.deliverOne();
+  await db.query('UPDATE users SET active=true, telegram_id=$2 WHERE id=$1', [
+    recipient.id,
+    '55555',
+  ]);
+  await db.query('UPDATE users SET telegram_id=$2 WHERE id=$1', [other.id, recipient.telegramId]);
+  await s.reports.notify(db, recipient, { text: 'old account' });
+  await worker.deliverOne();
+  await db.query('INSERT INTO outbox(id,chat_id,payload) VALUES($1,$2,$3)', [
+    randomUUID(),
+    recipient.telegramId,
+    { text: 'legacy' },
+  ]);
+  await worker.deliverOne();
+  await s.reports.notify(
+    db,
+    { ...other, telegramId: recipient.telegramId },
+    { text: 'new account' },
+  );
+  await worker.deliverOne();
+  assert.deepEqual(sent, ['retry', 'new account']);
+  assert.deepEqual(await db.query('SELECT id FROM outbox WHERE NOT sent'), []);
+});
+
+test(
+  'outbox holds the recipient lock and a second PostgreSQL worker skips the claimed message',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const manager = actors.manager;
+    await s.reports.notify(db, manager, { text: 'Test' });
+    let calls = 0;
+    const worker = new ReportWorker(
+      db,
+      s.reports,
+      { transcribe: async () => '' },
+      { extract: async () => draft() },
+      {
+        send: async () => {
+          calls++;
+          // A separate pooled connection cannot change the recipient mid-delivery.
+          await assert.rejects(
+            db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE NOWAIT', [manager.id]),
+            { code: '55P03' },
+          );
+          await worker.deliverOne();
+        },
+        download: async () => new Uint8Array(),
+      },
+      config,
+    );
+    await worker.deliverOne();
+    assert.equal(calls, 1);
+    assert.deepEqual(await db.query('SELECT sent,attempts FROM outbox'), [
+      { sent: true, attempts: 0 },
+    ]);
+    await db.query('UPDATE users SET active=false WHERE id=$1', [manager.id]);
+  },
+);
+
 test('[QUEUE-02] outbox retries delivery and stops after five failures', async () => {
-  await s.reports.notify(db, '22222', { text: 'Уведомление' });
+  await s.reports.notify(db, actors.manager, { text: 'Уведомление' });
   let calls = 0;
   const worker = new ReportWorker(
     db,

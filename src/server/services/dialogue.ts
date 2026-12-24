@@ -268,7 +268,7 @@ export class DialogueService {
           [report.id],
         );
         if (!valid) {
-          await this.reports.notify(tx, actor.telegramId, {
+          await this.reports.notify(tx, actor, {
             text: 'Задача уже недоступна для правки. Дополнение не применено.',
           });
           return;
@@ -395,7 +395,7 @@ export class DialogueService {
           [actor.id, editable],
         );
         if (open.length)
-          await this.reports.notify(tx, actor.telegramId, {
+          await this.reports.notify(tx, actor, {
             text: 'Изменения обновлены. Используйте новые кнопки.',
           });
       }
@@ -462,11 +462,11 @@ export class DialogueService {
         (!plan.actions.some((a) => a.kind === 'activity_create' && a.sales) && plan.reply) ||
         !plan.actions.length
       )
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: plan.reply || 'Не знаю такой команды. Уточните задачу или откройте /voice.',
         });
       if (plan.actions.length > 1 && (plan.mode === 'replace' || !open.length))
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: `Задач: ${plan.actions.length}. Подтвердим каждую по очереди.`,
         });
       if (plan.actions.length && plan.mode !== 'replace' && open.length) {
@@ -480,7 +480,7 @@ export class DialogueService {
               : open[0].status === 'needs_info'
                 ? 'Уточните данные предыдущей задачи или отмените её.'
                 : 'Предыдущая выполняется. Дождитесь завершения.';
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: hasBlocker
             ? `Добавлено: ${plan.actions.length}. Впереди: ${open.length}. Очередь: ${open.length + plan.actions.length}/5.\n${wait}`
             : `Ожидают подтверждения: ${open.filter((task) => task.status === 'ready').length}. Всего незавершённых: ${open.length}. Новый запрос обрабатываю отдельно. Очередь: ${open.length + plan.actions.length}/5.`,
@@ -531,7 +531,7 @@ export class DialogueService {
       'UPDATE dialogue_state SET revision=revision+1,updated_at=now() WHERE user_id=$1',
       [actor.id],
     );
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: `Редактирование: ${titles[row.payload.kind as DialogueAction['kind']]}${row.company ? ` · ${companyDisplayName(row.company.name)}` : ''}\n${question}`,
       reply_markup: {
         inline_keyboard: [[{ text: 'Отменить задачу', callback_data: `dx:${row.id}` }]],
@@ -549,7 +549,7 @@ export class DialogueService {
       row.id,
       JSON.stringify({ ...cardOrigin(row), question: text, remedy }),
     ]);
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: `Следующая задача: ${titles[row.payload.kind as DialogueAction['kind']]}\n${row.company ? `Компания: ${companyDisplayName(row.company.name)}\n` : ''}${remedy ? 'Выполнить невозможно: ' : ''}${text}\nУточните текстом или голосом.`,
       reply_markup: {
         inline_keyboard: [
@@ -574,7 +574,7 @@ export class DialogueService {
       "UPDATE dialogue_actions SET status='selecting',options=$2,snapshot=$3 WHERE id=$1",
       [row.id, JSON.stringify(options), JSON.stringify({ ...cardOrigin(row), choice: type })],
     );
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: `${titles[row.payload.kind as DialogueAction['kind']]}\nВыберите ${type === 'company' ? 'компанию' : type === 'contact' ? 'контакт' : 'подпись'}. Затем — подтверждение.\n\n${options.map((o, i) => `${i + 1}. ${o.label.slice(0, 240)}`).join('\n')}`,
       reply_markup: {
         inline_keyboard: [
@@ -630,7 +630,7 @@ export class DialogueService {
         await audit(tx, actor.id, 'dialogue.letter', row.id);
         await this.reports.notify(
           tx,
-          actor.telegramId,
+          actor,
           {
             text: 'PDF отправлен вам и сохранён в CRM.',
           },
@@ -655,7 +655,7 @@ export class DialogueService {
           row.id,
           JSON.stringify({ jobFailed: true, question: reason }),
         ]);
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: `Задача: подготовить письмо для ${companyDisplayName(row.company.name)}.\nВыполнение остановлено: ${reason}\nОчередь ждёт. Сохранённые данные остаются.`,
           reply_markup: {
             inline_keyboard: [
@@ -1054,7 +1054,7 @@ export class DialogueService {
         : titles[a.kind];
     let previewText = `${title}\n${companyText}\n${notice}${data?.success ? (changes ?? fieldsText(data.data)) : ''}\n\nПодтвердите или уточните текстом/голосом.`;
     while (previewText.length > 3900) {
-      await this.reports.notify(tx, actor.telegramId, { text: previewText.slice(0, 3900) });
+      await this.reports.notify(tx, actor, { text: previewText.slice(0, 3900) });
       previewText = previewText.slice(3900);
     }
     const confirm = {
@@ -1069,7 +1069,7 @@ export class DialogueService {
       text: a.kind === 'letter' || snapshot.newCompany ? 'Редактировать' : 'Редактировать запрос',
       callback_data: `de:${row.id}`,
     };
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: previewText,
       reply_markup: {
         inline_keyboard:
@@ -1175,7 +1175,7 @@ export class DialogueService {
           [id, job?.status === 'sent' ? 'done' : 'cancelled'],
         );
         if (job) await this.reports.processing.finish(tx, job.source_key);
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text:
             job?.status === 'sent'
               ? 'Письмо уже отправлено. Задача завершена; отменить отправку нельзя.'
@@ -1249,7 +1249,7 @@ export class DialogueService {
             JSON.stringify(prerequisiteCompany),
           ],
         );
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: `Сначала: ${titles[kind as DialogueAction['kind']]}. Затем вернусь к задаче. Отмена отменит её целиком.`,
         });
         await this.prepare(tx, actor, {
@@ -1383,7 +1383,7 @@ export class DialogueService {
         );
       } else await this.letterBot.enqueue(actor, `dialogue:${row.id}`, query, tx);
       await tx.query("UPDATE dialogue_actions SET status='executing' WHERE id=$1", [row.id]);
-      await this.reports.notify(tx, actor.telegramId, {
+      await this.reports.notify(tx, actor, {
         text: `Готовлю письмо: ${companyDisplayName(row.company.name)}. Очередь ждёт отправки PDF.`,
       });
       return;
@@ -1491,7 +1491,7 @@ export class DialogueService {
         "UPDATE dialogue_actions SET payload=$2,company=$3,resume=NULL,snapshot=NULL,status='queued',options='[]',preview_version=preview_version+1 WHERE id=$1",
         [row.id, JSON.stringify(row.resume.payload), JSON.stringify(row.resume.company)],
       );
-      await this.reports.notify(tx, actor.telegramId, {
+      await this.reports.notify(tx, actor, {
         text: `Выполнено: ${titles[a.kind]}. Возвращаюсь к задаче. Подтвердите её.`,
       });
       return;
@@ -1500,7 +1500,7 @@ export class DialogueService {
       "UPDATE dialogue_actions SET status='done',payload='{}',snapshot=NULL,options='[]' WHERE id=$1",
       [row.id],
     );
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: s.newCompany
         ? `Компания и контакт сохранены. ${companyDisplayName(row.company.name)} · ${s.data.name}`
         : `Выполнено: ${titles[a.kind]}${row.company ? ` · ${companyDisplayName(row.company.name)}` : ''}.`,

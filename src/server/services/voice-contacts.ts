@@ -54,6 +54,7 @@ export class VoiceContacts {
   ) {}
 
   async process(report: any, token: string, transcript: string) {
+    const recipient = { id: report.author_id, telegramId: report.chat_id };
     const request = contactCreateRequest(transcript);
     if (!report.audio_file_id || !request) return false;
     const claimed = await this.db.query(
@@ -76,7 +77,7 @@ export class VoiceContacts {
         [report.id, token],
       );
       if (!rows.length) return;
-      const notify = (text: string) => this.reports.notify(tx, report.chat_id, { text });
+      const notify = (text: string) => this.reports.notify(tx, recipient, { text });
       if (!parsed || (!parsed.companyName.trim() && !parsed.inn.trim())) {
         await notify(
           `Укажите компанию и данные контакта в одном голосовом сообщении. Например: ${example}. Контакт не создан.`,
@@ -145,9 +146,9 @@ export class VoiceContacts {
         JSON.stringify(draft),
         report.id,
       ]);
-      if (draft.company) await this.preview(tx, report.chat_id, report.id, draft);
+      if (draft.company) await this.preview(tx, recipient, report.id, draft);
       else
-        await this.reports.notify(tx, report.chat_id, {
+        await this.reports.notify(tx, recipient, {
           text: `Найдено несколько компаний. Выберите компанию для контакта ${draft.data.name}. Затем — проверка данных.\n\n${matches.map((item, index) => `${index + 1}. ${companyDisplayName(item.name).slice(0, 150)} · ${item.city.slice(0, 70) || 'город не указан'} · ИНН ${item.inn || 'не указан'}`).join('\n\n')}`,
           reply_markup: {
             inline_keyboard: [
@@ -204,10 +205,15 @@ export class VoiceContacts {
     return current;
   }
 
-  private preview(tx: Sql, chatId: string, id: string, draft: ContactDraft) {
+  private preview(
+    tx: Sql,
+    recipient: Pick<Actor, 'id' | 'telegramId'>,
+    id: string,
+    draft: ContactDraft,
+  ) {
     const company = draft.company!;
     const data = draft.data;
-    return this.reports.notify(tx, chatId, {
+    return this.reports.notify(tx, recipient, {
       text: `Проверьте контакт перед сохранением:\n\nКомпания: ${companyDisplayName(company.name)}\nГород: ${company.city || '—'}\nИНН: ${company.inn || '—'}\n\nИмя: ${data.name}\nДолжность: ${data.role || '—'}\nТелефон: ${data.phone || '—'}\nEmail: ${data.email || '—'}\n\nДля правки отмените и повторите команду.`,
       reply_markup: {
         inline_keyboard: [
@@ -234,7 +240,7 @@ export class VoiceContacts {
         JSON.stringify(draft),
         id,
       ]);
-      await this.preview(tx, current.telegramId, id, draft);
+      await this.preview(tx, current, id, draft);
     });
   }
 
@@ -262,7 +268,7 @@ export class VoiceContacts {
         "UPDATE reports SET status='saved',result=$1,draft=NULL,transcript=NULL,audio_file_id=NULL,version=version+1 WHERE id=$2",
         [JSON.stringify(result), id],
       );
-      await this.reports.notify(tx, current.telegramId, {
+      await this.reports.notify(tx, current, {
         text: existing
           ? `Контакт ${data.name} с такими данными уже есть в компании ${companyDisplayName(company.name)}. Повторно не создавал.`
           : `Контакт ${data.name} сохранён в компании ${companyDisplayName(company.name)}.`,

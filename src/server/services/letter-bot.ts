@@ -98,7 +98,7 @@ export function letterQuery(text: string): string | null {
 
 export class LetterBot {
   private async industryChoices(tx: Sql, actor: Actor, job: any) {
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: 'Выберите отрасль компании. Затем подтвердите письмо.',
       reply_markup: {
         inline_keyboard: [
@@ -115,7 +115,7 @@ export class LetterBot {
   }
   private async companyPreview(tx: Sql, actor: Actor, job: any) {
     const research = storedResearch(job.research);
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: `Проверьте компанию:\n${research.company!.name}\nИНН: ${research.company!.inn}\nГород: ${research.company!.city || 'не указан'}\nОтрасль: ${research.company!.industry || 'не определена'}\nДеятельность: ${research.company!.activity || 'не определена'}${research.company!.summary ? `\nО компании:\n${research.company!.summary}` : ''}\nПолучатель: ${research.recipient!.role}${research.recipient!.name ? `, ${research.recipient!.name}` : ''}${research.recipientMode === 'role_only' ? '\nФИО не найдено. После вашего подтверждения письмо будет адресовано главному энергетику без ФИО; новый контакт не создаётся.' : ''}${job.recipient_user_provided ? '\nПолучатель указан вами.' : ''}`,
       reply_markup: {
         inline_keyboard: [
@@ -212,7 +212,7 @@ export class LetterBot {
       if (!patch.name && !patch.role) {
         await this.reports.notify(
           tx,
-          snapshot.actor.telegramId,
+          snapshot.actor,
           { text: 'Укажите ФИО и должность получателя текстом или голосом.' },
           `letter:${job.id}`,
         );
@@ -227,7 +227,7 @@ export class LetterBot {
       ) {
         await this.reports.notify(
           tx,
-          snapshot.actor.telegramId,
+          snapshot.actor,
           { text: 'Для другой должности укажите ФИО получателя. Адресат без ФИО не изменён.' },
           `letter:${job.id}`,
         );
@@ -285,7 +285,7 @@ export class LetterBot {
           "UPDATE letter_jobs SET status='queued',research_confirmed=true,attempts=0,available_at=now() WHERE id=$1",
           [id],
         );
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: 'Компания подтверждена. Готовлю письмо.',
         });
       } else if (operation === 'ln') {
@@ -294,7 +294,7 @@ export class LetterBot {
           "UPDATE letter_jobs SET status='company_rejected',research_confirmed=false WHERE id=$1",
           [id],
         );
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: 'Что изменить? Для уточнения компании введите ИНН.',
           reply_markup: {
             inline_keyboard: [
@@ -350,7 +350,7 @@ export class LetterBot {
           "UPDATE letter_jobs SET status='waiting_recipient',research_confirmed=false WHERE id=$1",
           [id],
         );
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: 'На чьё имя письмо? Пришлите ФИО и должность текстом или голосом. Компания не изменится.',
           reply_markup: {
             inline_keyboard: [[{ text: 'Отменить задачу', callback_data: `lz:${id}:${version}` }]],
@@ -368,7 +368,7 @@ export class LetterBot {
           'Сначала введите ИНН для предыдущего письма или отмените его',
         );
         await tx.query("UPDATE letter_jobs SET status='waiting_inn' WHERE id=$1", [id]);
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: 'Пришлите ИНН компании: 10 цифр.',
           reply_markup: {
             inline_keyboard: [[{ text: 'Отменить задачу', callback_data: `lz:${id}:${version}` }]],
@@ -379,7 +379,7 @@ export class LetterBot {
           "UPDATE letter_jobs SET status='cancelled',research=NULL,research_confirmed=false WHERE id=$1",
           [id],
         );
-        await this.reports.notify(tx, actor.telegramId, { text: 'Письмо отменено.' });
+        await this.reports.notify(tx, actor, { text: 'Письмо отменено.' });
       }
     });
   }
@@ -399,7 +399,7 @@ export class LetterBot {
       if (inn.length !== 10) {
         await this.reports.notify(
           tx,
-          actor.telegramId,
+          actor,
           { text: 'Нужен ИНН компании из 10 цифр.' },
           `letter:${job.id}`,
         );
@@ -412,7 +412,7 @@ export class LetterBot {
       );
       await this.reports.notify(
         tx,
-        actor.telegramId,
+        actor,
         {
           text: 'Ищу компанию по ИНН. Затем попрошу подтверждение.',
         },
@@ -512,7 +512,7 @@ export class LetterBot {
       );
       if (!signature) {
         await this.reports.processing.run(sourceKey, () =>
-          this.reports.notify(tx, actor.telegramId, {
+          this.reports.notify(tx, actor, {
             text: `Выберите основную подпись для этого и следующих писем. Затем продолжу.\n\n${signatureOptionsText(signatures)}`,
             reply_markup: {
               inline_keyboard: [
@@ -576,7 +576,7 @@ export class LetterBot {
             [id],
           );
           await this.diagnostics?.record('letter.cancelled', { previousStatus: job.status }, tx);
-          await this.reports.notify(tx, actor.telegramId, {
+          await this.reports.notify(tx, actor, {
             text: 'Создание письма отменено. Подпись по умолчанию не изменена.',
           });
           return;
@@ -598,7 +598,7 @@ export class LetterBot {
           },
           tx,
         );
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: 'Основная подпись выбрана. Готовлю PDF — вам и в CRM.',
         });
         await this.reports.processing.begin(
@@ -656,7 +656,11 @@ export class LetterBot {
           [report.id, token, error.message],
         );
         if (rows.length && error.status !== 403)
-          await this.reports.notify(tx, report.chat_id, { text: error.message });
+          await this.reports.notify(
+            tx,
+            { id: report.author_id, telegramId: report.chat_id },
+            { text: error.message },
+          );
         await this.diagnostics?.record(
           'letter.voice.rejected',
           {
@@ -723,11 +727,15 @@ export class LetterBot {
         });
         const notify = () =>
           this.reports.processing.run(row.source_key, () =>
-            this.reports.notify(tx, row.chat_id, {
-              text: row.file_id
-                ? 'PDF в CRM. Отправка не удалась — скачайте из карточки.'
-                : 'Не удалось завершить письмо после нескольких попыток. Повторите запрос с ИНН компании.',
-            }),
+            this.reports.notify(
+              tx,
+              { id: row.user_id, telegramId: row.chat_id },
+              {
+                text: row.file_id
+                  ? 'PDF в CRM. Отправка не удалась — скачайте из карточки.'
+                  : 'Не удалось завершить письмо после нескольких попыток. Повторите запрос с ИНН компании.',
+              },
+            ),
           );
         if (this.diagnostics)
           await this.diagnostics.run(
@@ -1040,11 +1048,15 @@ export class LetterBot {
             [terminal ? 'failed' : job.file_id ? 'ready' : 'queued', message, job.id, token],
           );
           if (rows.length && terminal)
-            await this.reports.notify(tx, job.chat_id, {
-              text: job.file_id
-                ? 'PDF в CRM. Отправка не удалась — скачайте из карточки.'
-                : message,
-            });
+            await this.reports.notify(
+              tx,
+              { id: job.user_id, telegramId: job.chat_id },
+              {
+                text: job.file_id
+                  ? 'PDF в CRM. Отправка не удалась — скачайте из карточки.'
+                  : message,
+              },
+            );
           else if (rows.length)
             await this.reports.processing.stage(
               job.source_key,

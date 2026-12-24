@@ -76,6 +76,22 @@ test('Pico feedback stores one idea and protects screenshot and both Telegram no
       .expect('Cache-Control', 'no-store')
       .expect(200);
     assert.deepEqual(screenshot.body, image);
+    // Keep the original request actor while revoking its privileges in the database.
+    for (const [role, active] of [
+      ['manager', true],
+      ['admin', false],
+    ] as const) {
+      await db.query('UPDATE users SET role=$2,active=$3 WHERE id=$1', [admin.id, role, active]);
+      await assert.rejects(services.ideas.list(admin, 0), { status: 403 });
+      await assert.rejects(services.ideas.screenshot(admin, idea.body.id), { status: 403 });
+      await assert.rejects(services.ideas.markImplemented(admin, idea.body.id), { status: 403 });
+      const [unchanged] = await db.query('SELECT implemented_at FROM pico_ideas WHERE id=$1', [
+        idea.body.id,
+      ]);
+      assert.equal(unchanged.implemented_at, null);
+      assert.equal((await db.query('SELECT id FROM outbox')).length, 1);
+    }
+    await db.query("UPDATE users SET role='admin',active=true WHERE id=$1", [admin.id]);
     await http
       .post(path + '/implemented')
       .auth(adminAccess, { type: 'bearer' })
