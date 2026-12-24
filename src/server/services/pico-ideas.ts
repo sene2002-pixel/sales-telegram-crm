@@ -3,6 +3,7 @@ import { Actor } from '../../shared/contracts';
 import { ideaInputSchema, maxIdeaScreenshotBytes, PicoIdea } from '../../shared/pico-ideas';
 import { requireCondition } from '../domain/errors';
 import { Database, Sql } from '../infra/database';
+import { activeActor, readAsActor } from './auth';
 import { photoMime } from './photo-input';
 
 async function acknowledge(tx: Sql, actorId: string, chatId: string, text: string) {
@@ -78,13 +79,15 @@ export class PicoIdeas {
   }
 
   async list(actor: Actor, offset: number): Promise<PicoIdea[]> {
-    this.admin(actor);
-    const rows = await this.db.query(
-      `SELECT i.id,u.name,i.topic,i.body,i.screenshot_mime AS screenshot_mime,i.created_at,i.implemented_at
-       FROM pico_ideas i JOIN users u ON u.id=i.author_id
-       ORDER BY i.created_at DESC,i.id DESC LIMIT 30 OFFSET $1`,
-      [offset],
-    );
+    const rows = await readAsActor(this.db, actor, (tx, current) => {
+      this.admin(current);
+      return tx.query(
+        `SELECT i.id,u.name,i.topic,i.body,i.screenshot_mime AS screenshot_mime,i.created_at,i.implemented_at
+         FROM pico_ideas i JOIN users u ON u.id=i.author_id
+         ORDER BY i.created_at DESC,i.id DESC LIMIT 30 OFFSET $1`,
+        [offset],
+      );
+    });
     return rows.map((row) => ({
       id: row.id,
       author: row.name,
@@ -97,18 +100,20 @@ export class PicoIdeas {
   }
 
   async screenshot(actor: Actor, id: string) {
-    this.admin(actor);
-    const [row] = await this.db.query(
-      "SELECT screenshot_mime,encode(screenshot,'base64') AS screenshot FROM pico_ideas WHERE id=$1",
-      [id],
-    );
+    const [row] = await readAsActor(this.db, actor, (tx, current) => {
+      this.admin(current);
+      return tx.query(
+        "SELECT screenshot_mime,encode(screenshot,'base64') AS screenshot FROM pico_ideas WHERE id=$1",
+        [id],
+      );
+    });
     requireCondition(row?.screenshot, 404, 'Скриншот не найден');
     return { mime: row.screenshot_mime as string, bytes: Buffer.from(row.screenshot, 'base64') };
   }
 
   async markImplemented(actor: Actor, id: string) {
-    this.admin(actor);
     return this.db.transaction(async (tx) => {
+      this.admin(await activeActor(tx, actor.id));
       const [idea] = await tx.query(
         `SELECT i.author_id,i.implemented_at,u.telegram_id,u.active FROM pico_ideas i
          JOIN users u ON u.id=i.author_id WHERE i.id=$1 FOR UPDATE OF i`,

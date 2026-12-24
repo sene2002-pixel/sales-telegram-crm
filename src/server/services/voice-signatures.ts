@@ -122,6 +122,7 @@ export class VoiceSignatures {
     private config: Config,
   ) {}
   async process(report: any, token: string, transcript: string) {
+    const recipient = { id: report.author_id, telegramId: report.chat_id };
     const request = signatureRequest(transcript);
     if (!report.audio_file_id || !request) return false;
     const { operation } = request;
@@ -137,7 +138,7 @@ export class VoiceSignatures {
           [report.id, token],
         );
         if (rows.length && report.chat_id)
-          await this.reports.notify(tx, report.chat_id, {
+          await this.reports.notify(tx, recipient, {
             text: 'Назовите фамилию и имя: «Создай подпись: Иванов Иван». Телефон и email — по желанию.',
           });
       });
@@ -196,13 +197,13 @@ export class VoiceSignatures {
               report.author_id,
             ]);
       if (operation !== 'create' && !options.length) {
-        await this.reports.notify(tx, report.chat_id, {
+        await this.reports.notify(tx, recipient, {
           text: 'Подписей пока нет. Отправьте голосовое «Добавь подпись», затем ФИО, телефоны и email.',
         });
         return;
       }
       if (operation === 'edit' && !Object.keys(data).length) {
-        await this.reports.notify(tx, report.chat_id, {
+        await this.reports.notify(tx, recipient, {
           text: 'Не удалось определить изменения. Повторите голосовое: «Измени email в подписи Иванова на …».',
         });
         return;
@@ -248,7 +249,7 @@ export class VoiceSignatures {
         ],
       );
       if (status === 'selecting' || status === 'selecting_delete')
-        await this.reports.notify(tx, report.chat_id, {
+        await this.reports.notify(tx, recipient, {
           text: `${deleteByChoice ? 'Выбор сразу удалит подпись без подтверждения. Восстановление — только созданием заново. PDF останутся. Новую основную выберите сами.' : operation === 'default' ? 'Выберите основную подпись для следующих писем.' : operation === 'delete' ? 'Выберите подпись. Удаление — после подтверждения.' : 'Выберите подпись для правки. Затем — подтверждение. Основная не меняется.'}\n\n${signatureOptionsText(options)}`,
           reply_markup: {
             inline_keyboard: [
@@ -262,18 +263,18 @@ export class VoiceSignatures {
             ],
           },
         });
-      else await this.preview(tx, report.chat_id, id, operation, proposed);
+      else await this.preview(tx, recipient, id, operation, proposed);
     });
     return true;
   }
   private async preview(
     tx: Sql,
-    chatId: string,
+    recipient: Pick<Actor, 'id' | 'telegramId'>,
     id: string,
     operation: string,
     data: Record<string, string>,
   ) {
-    await this.reports.notify(tx, chatId, {
+    await this.reports.notify(tx, recipient, {
       text: `${operation === 'default' ? 'Назначить эту подпись по умолчанию?' : operation === 'delete' ? 'Удалить эту подпись?' : 'Проверьте подпись перед сохранением:'}\n\nФИО: ${signatureName(data) || '—'}\nРабочий телефон: ${data.workPhone || '—'}\nМобильный: ${data.mobilePhone || '—'}\nEmail: ${data.email || '—'}\n\n${operation === 'create' ? 'Исправления: CRM → Мой профиль → «Проверить голосовую подпись». ' : ''}${operation === 'delete' ? 'Удаление необратимо. PDF останутся. Новую основную выберите сами. ' : ''}Сохранение — после подтверждения.`,
       reply_markup: {
         inline_keyboard: [
@@ -316,7 +317,7 @@ export class VoiceSignatures {
           "UPDATE signature_drafts SET status='saved',signature_id=$1,data='{}',transcript='',options='[]',base_data=NULL WHERE id=$2",
           [selected.id, id],
         );
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: 'Основная подпись назначена.',
         });
       } else {
@@ -326,7 +327,7 @@ export class VoiceSignatures {
           "UPDATE signature_drafts SET status='pending',target_id=$1,base_data=$2,data=$3,options='[]' WHERE id=$4",
           [selected.id, JSON.stringify(selected.data), JSON.stringify(proposed), id],
         );
-        await this.preview(tx, actor.telegramId, id, draft.operation, proposed);
+        await this.preview(tx, actor, id, draft.operation, proposed);
       }
     });
   }
@@ -405,7 +406,7 @@ export class VoiceSignatures {
           "UPDATE signature_drafts SET status='saved',signature_id=$1,data='{}',transcript='',base_data=NULL,options='[]' WHERE id=$2",
           [selected.id, id],
         );
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text:
             draft.operation === 'default'
               ? 'Подпись назначена по умолчанию.'
@@ -436,7 +437,7 @@ export class VoiceSignatures {
         [signatureId, id],
       );
       if (fromBot)
-        await this.reports.notify(tx, actor.telegramId, {
+        await this.reports.notify(tx, actor, {
           text: 'Подпись сохранена.',
         });
       return { ...data, id: signatureId, isDefault: false };
@@ -457,7 +458,7 @@ export class VoiceSignatures {
       "UPDATE signature_drafts SET status='saved',signature_id=$1,data='{}',transcript='',base_data=NULL,options='[]' WHERE id=$2",
       [selected.id, draftId],
     );
-    await this.reports.notify(tx, actor.telegramId, {
+    await this.reports.notify(tx, actor, {
       text: selected.is_default
         ? 'Подпись удалена. Основная подпись больше не выбрана. Готовые PDF сохранены без изменений.'
         : 'Подпись удалена. Готовые PDF сохранены без изменений.',

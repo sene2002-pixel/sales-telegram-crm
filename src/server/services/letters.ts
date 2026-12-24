@@ -850,7 +850,7 @@ export class LetterService {
           if (referenceWarning)
             await new ReportService(this.crm.db, this.crm).notify(
               tx,
-              actor.telegramId,
+              actor,
               { text: referenceWarning },
               discovered ? `letter:${discovered.jobId}` : undefined,
             );

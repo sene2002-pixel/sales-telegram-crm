@@ -15,8 +15,9 @@ test('CRM inline button uses current per-chat menu, including subsequent URL cha
     assert.equal(method, 'sendMessage');
     sent = payload;
   };
-  const payload = { text: 'CRM', reply_markup: adapter.appButton() };
+  const payload = { text: 'CRM', chat_id: '456', reply_markup: adapter.appButton() };
   await adapter.send('123', payload);
+  assert.equal(sent.chat_id, '123');
   assert.equal(sent.reply_markup.inline_keyboard[0][0].web_app.url, current);
   current = 'https://new.example';
   await adapter.send('123', payload);

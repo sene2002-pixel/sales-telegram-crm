@@ -157,7 +157,7 @@ test('durable processing messages disappear before results and survive retries',
         );
         assert.equal(events[0]!.id, events[1]!.id);
         await s.reports.processing.run(row.source_key, () =>
-          s.reports.notify(db, actor.telegramId, { text: 'Готово' }),
+          s.reports.notify(db, actor, { text: 'Готово' }),
         );
         await worker().deliverOne();
         assert.deepEqual(
@@ -208,7 +208,7 @@ test('durable processing messages disappear before results and survive retries',
         await w.deliverOne();
         const [row] = await db.query('SELECT * FROM processing_messages');
         await s.reports.processing.run(row.source_key, () =>
-          s.reports.notify(db, actor.telegramId, { text: 'Готово' }),
+          s.reports.notify(db, actor, { text: 'Готово' }),
         );
         failDelete = true;
         for (let i = 0; i < 6; i++) {
@@ -239,7 +239,7 @@ test('durable processing messages disappear before results and survive retries',
         await w.deliverOne();
         const [row] = await db.query('SELECT * FROM processing_messages');
         await s.reports.processing.run(row.source_key, () =>
-          s.reports.notify(db, actor.telegramId, { text: 'Готово' }),
+          s.reports.notify(db, actor, { text: 'Готово' }),
         );
         forbidDelete = true;
         await w.deliverOne();
@@ -269,7 +269,7 @@ test('durable processing messages disappear before results and survive retries',
         await w.deliverOne();
         const [row] = await db.query('SELECT * FROM processing_messages');
         await s.reports.processing.run(row.source_key, () =>
-          s.reports.notify(db, actor.telegramId, { text: 'Old failure' }),
+          s.reports.notify(db, actor, { text: 'Old failure' }),
         );
         await db.query("UPDATE reports SET status='failed' WHERE id=$1", [report.id]);
         await s.reports.transition(actor, report.id, 'retry');
